@@ -76,6 +76,14 @@ if(BUILD_TESTING)
     )
     add_test(NAME ecc_sizer_lef_layer_rc COMMAND ecc_sizer_lef_layer_rc_test)
 
+    add_executable(ecc_sizer_option_line_test
+        ${CMAKE_CURRENT_SOURCE_DIR}/../tests/option_line_test.cpp
+    )
+    target_include_directories(ecc_sizer_option_line_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}
+    )
+    add_test(NAME ecc_sizer_option_line COMMAND ecc_sizer_option_line_test)
+
     add_executable(ecc_sizer_liberty_lut_test
         ${CMAKE_CURRENT_SOURCE_DIR}/../tests/liberty_lut_test.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/liberty_lut.cpp

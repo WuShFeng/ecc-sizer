@@ -55,6 +55,7 @@
 #include <sstream>
 #include "ckt.h"
 #include "odb/db.h"
+#include "option_line.h"
 #include "ord/ordMain.hh"
 #include "utils.h"
 #include <iostream>
@@ -494,40 +495,6 @@ int get_available_port(int start_port) {
     }
 
     return -1;  // No available port found
-}
-
-int getTokenI(string line, string option) {
-    int token;
-    size_t sizeStr, startPos, endPos;
-    string arg;
-    sizeStr = option.size();
-    startPos = line.find_first_not_of(" ", line.find(option) + sizeStr);
-    endPos = line.find_first_of(" ", startPos);
-    arg = line.substr(startPos, endPos - startPos);
-    sscanf(arg.c_str(), "%d", &token);
-    return token;
-}
-
-float getTokenF(string line, string option) {
-    float token;
-    size_t sizeStr, startPos, endPos;
-    string arg;
-    sizeStr = option.size();
-    startPos = line.find_first_not_of(" ", line.find(option) + sizeStr);
-    endPos = line.find_first_of(" ", startPos);
-    arg = line.substr(startPos, endPos - startPos);
-    sscanf(arg.c_str(), "%f", &token);
-    return token;
-}
-
-string getTokenS(string line, string option) {
-    size_t sizeStr, startPos, endPos;
-    string arg;
-    sizeStr = option.size();
-    startPos = line.find_first_not_of(" ", line.find(option) + sizeStr);
-    endPos = line.find_first_of(" ", startPos);
-    arg = line.substr(startPos, endPos - startPos);
-    return arg;
 }
 
 char *string_to_char(string str) {
@@ -9307,28 +9274,29 @@ void Sizer::readMMMCFile(string envFileStr) {
 
     string line;
     while(std::getline(file, line)) {
-        if(line.find_first_of("#") == 0)
+        const ecc::OptionLine opt = ecc::parseOptionLine(line);
+        if(opt.key.empty())
             continue;
-        if(line.find("-minlib ") != string::npos)
-            mmmcMinLibs.push_back(getTokenS(line, "-minlib "));
-        if(line.find("-lib ") != string::npos)
-            mmmcLibs.push_back(getTokenS(line, "-lib "));
-        if(line.find("-spef ") != string::npos)
-            mmmcSpef = getTokenS(line, "-spef ");
-        if(line.find("-sdc ") != string::npos)
-            mmmcSdc = getTokenS(line, "-sdc ");
-        if(line.find("-staScr ") != string::npos)
-            mmmcScr = getTokenS(line, "-staScr ");
-        if(line.find("-weight ") != string::npos)
-            mmmcweight = getTokenF(line, "-weight ");
-        if(line.find("-slack_margin ") != string::npos)
-            mmmc_slack_margin = getTokenF(line, "-slack_margin ");
-        if(line.find("-iso_tns ") != string::npos)
-            mmmc_iso_tns = getTokenF(line, "-iso_tns ");
-        if(line.find("-max_tran_margin ") != string::npos)
-            mmmc_max_tran_margin = getTokenF(line, "-max_tran_margin ");
-        if(line.find("-waive_tran ") != string::npos)
-            mmmcWaiveTranList.push_back(getTokenS(line, "-waive_tran "));
+        if(opt.key == "-minlib" && opt.has_value)
+            mmmcMinLibs.push_back(opt.value);
+        else if(opt.key == "-lib" && opt.has_value)
+            mmmcLibs.push_back(opt.value);
+        else if(opt.key == "-spef" && opt.has_value)
+            mmmcSpef = opt.value;
+        else if(opt.key == "-sdc" && opt.has_value)
+            mmmcSdc = opt.value;
+        else if(opt.key == "-staScr" && opt.has_value)
+            mmmcScr = opt.value;
+        else if(opt.key == "-weight" && opt.has_value)
+            mmmcweight = ecc::parseOptionFloat(opt);
+        else if(opt.key == "-slack_margin" && opt.has_value)
+            mmmc_slack_margin = ecc::parseOptionFloat(opt);
+        else if(opt.key == "-iso_tns" && opt.has_value)
+            mmmc_iso_tns = ecc::parseOptionFloat(opt);
+        else if(opt.key == "-max_tran_margin" && opt.has_value)
+            mmmc_max_tran_margin = ecc::parseOptionFloat(opt);
+        else if(opt.key == "-waive_tran" && opt.has_value)
+            mmmcWaiveTranList.push_back(opt.value);
     }
     file.close();
 
@@ -9425,68 +9393,65 @@ void Sizer::readEnvFile(string envFileStr) {
     numCorners = 1;
 
     while(std::getline(file, line)) {
-        if(line.find_first_of("#") == 0)
+        const ecc::OptionLine opt = ecc::parseOptionLine(line);
+        if(opt.key.empty())
             continue;
-        if(line.find("-home ") != string::npos)
-            root = getTokenS(line, "-home ");
-        if(line.find("-srv ") != string::npos)
-            serverName = getTokenS(line, "-srv ");
-        if(line.find("-dbpath ") != string::npos)
-            dbLibPath = getTokenS(line, "-dbpath ");
-        if(line.find("-libpath ") != string::npos)
-            libLibPath = getTokenS(line, "-libpath ");
-        if(line.find("-db ") != string::npos)
-            dbLibs.push_back(getTokenS(line, "-db "));
-        if(line.find("-mindb ") != string::npos)
-            dbMinLibs.push_back(getTokenS(line, "-mindb "));
-        if(line.find("-lib ") != string::npos)
-            libLibs.push_back(getTokenS(line, "-lib "));
-        if(line.find("-envlib ") != string::npos)
-            envlibLibs.push_back(getTokenS(line, "-envlib "));
-        if(line.find("-minlib ") != string::npos)
-            libMinLibs.push_back(getTokenS(line, "-minlib "));
-        if(line.find("-suffix ") != string::npos) {
-            tmp_str = getTokenS(line, "-suffix ");
+        if(opt.key == "-home" && opt.has_value)
+            root = opt.value;
+        else if(opt.key == "-srv" && opt.has_value)
+            serverName = opt.value;
+        else if(opt.key == "-dbpath" && opt.has_value)
+            dbLibPath = opt.value;
+        else if(opt.key == "-libpath" && opt.has_value)
+            libLibPath = opt.value;
+        else if(opt.key == "-db" && opt.has_value)
+            dbLibs.push_back(opt.value);
+        else if(opt.key == "-mindb" && opt.has_value)
+            dbMinLibs.push_back(opt.value);
+        else if(opt.key == "-lib" && opt.has_value)
+            libLibs.push_back(opt.value);
+        else if(opt.key == "-envlib" && opt.has_value)
+            envlibLibs.push_back(opt.value);
+        else if(opt.key == "-minlib" && opt.has_value)
+            libMinLibs.push_back(opt.value);
+        else if(opt.key == "-suffix" && opt.has_value) {
+            tmp_str = opt.value;
             if(tmp_str.find("[") != string::npos)
                 tmp_str.erase(tmp_str.find_first_of("["), 1);
             if(tmp_str.find("]") != string::npos)
                 tmp_str.erase(tmp_str.find_last_of("]"), 1);
             libSuffix.push_back(tmp_str);
         }
-        if(line.find("-num_modes ") != string::npos)
-            numModes = getTokenI(line, "-num_modes ");
-        if(line.find("-num_corners ") != string::npos)
-            numCorners = getTokenI(line, "-num_corners ");
-        if(line.find("-lef ") != string::npos)
-            lefFiles.push_back(getTokenS(line, "-lef "));
-        if(line.find("-lefPath ") != string::npos)
-            lefPath = getTokenS(line, "-lefPath ");
-        if(line.find("-setRCFile ") != string::npos)
-            setRCFile = getTokenS(line, "-setRCFile ");
-        if(line.find("-spef ") != string::npos)
-            spefFile = getTokenS(line, "-spef ");
-        if(line.find("-postroute") != string::npos) {
+        else if(opt.key == "-num_modes" && opt.has_value)
+            numModes = ecc::parseOptionInt(opt);
+        else if(opt.key == "-num_corners" && opt.has_value)
+            numCorners = ecc::parseOptionInt(opt);
+        else if(opt.key == "-lef" && opt.has_value)
+            lefFiles.push_back(opt.value);
+        else if(opt.key == "-lefPath" && opt.has_value)
+            lefPath = opt.value;
+        else if(opt.key == "-setRCFile" && opt.has_value)
+            setRCFile = opt.value;
+        else if(opt.key == "-spef" && opt.has_value)
+            spefFile = opt.value;
+        else if(opt.key == "-postroute") {
             postrouteMode = true;
-            if(line.find("-setup_margin ") == string::npos) {
-                setup_margin = 0.02;
-            }
+            setup_margin = 0.02;
         }
-        if(line.find("-no_blockage_aware_steiner") != string::npos) {
+        else if(opt.key == "-no_blockage_aware_steiner") {
             blockageAwareSteiner = false;
         }
-        else if(line.find("-blockage_aware_steiner ") != string::npos) {
-            blockageAwareSteiner = (getTokenI(line, "-blockage_aware_steiner ") != 0);
+        else if(opt.key == "-blockage_aware_steiner") {
+            blockageAwareSteiner =
+                opt.has_value ? (ecc::parseOptionInt(opt) != 0) : true;
         }
-        else if(line.find("-blockage_aware_steiner") != string::npos) {
-            blockageAwareSteiner = true;
+        else if(opt.key == "-tclFile" && opt.has_value)
+            util_tcl_file = opt.value;
+        else if(opt.key == "-suffix_all" && opt.has_value) {
+            suffix = opt.value;
         }
-        if(line.find("-tclFile ") != string::npos)
-            util_tcl_file = getTokenS(line, "-tclFile ");
-        if(line.find("-suffix_all ") != string::npos) {
-            suffix = getTokenS(line, "-suffix_all ");
-        }
-        if(line.find("-equiv_cell_sort ") != string::npos) {
-            setEquivCellSortMode(getTokenS(line, "-equiv_cell_sort "));
+        else if(opt.key == "-equiv_cell_sort" && opt.has_value) {
+            setEquivCellSortMode(opt.value);
         }
     }
     file.close();
@@ -9556,54 +9521,55 @@ void Sizer::readCmdFile(string cmdFileStr) {
     placement_wire_rc_explicit = false;
 
     bool set_margin = false;
+    bool setup_margin_explicit = false;
     bool GWTW_flag = false;
     bool thread_flag = false;
 
     while(std::getline(file, line)) {
-        if(line.find_first_of("#") == 0)
+        const ecc::OptionLine opt = ecc::parseOptionLine(line);
+        if(opt.key.empty())
             continue;
-        if(line.find("-corr_aat") != string::npos)
+        if(opt.key == "-corr_aat")
             CORR_AAT = true;
-        if(line.find("-corr_ratio ") != string::npos)
-            CORR_RATIO = getTokenF(line, "-corr_ratio ");
-        if(line.find("-pwr_corr_ratio ") != string::npos)
-            PWR_CORR_RATIO = getTokenF(line, "-pwr_corr_ratio ");
-        if(line.find("-mode ") != string::npos)
-            exeOp = getTokenI(line, "-mode ");
-        if(line.find("-op ") != string::npos)
-            swapOp = getTokenI(line, "-op ");
-        if(line.find("-top ") != string::npos) {
-            benchname = getTokenS(line, "-top ");
+        else if(opt.key == "-corr_ratio" && opt.has_value)
+            CORR_RATIO = ecc::parseOptionFloat(opt);
+        else if(opt.key == "-pwr_corr_ratio" && opt.has_value)
+            PWR_CORR_RATIO = ecc::parseOptionFloat(opt);
+        else if(opt.key == "-mode" && opt.has_value)
+            exeOp = ecc::parseOptionInt(opt);
+        else if(opt.key == "-op" && opt.has_value)
+            swapOp = ecc::parseOptionInt(opt);
+        else if(opt.key == "-top" && opt.has_value) {
+            benchname = opt.value;
         }
-        if(line.find("-minimum") != string::npos)
+        else if(opt.key == "-minimum")
             MINIMUM = true;
-        if(line.find("-def ") != string::npos)
-            defFile = getTokenS(line, "-def ");
-        if(line.find("-spef ") != string::npos)
-            spefFile = getTokenS(line, "-spef ");
-        if(line.find("-outputPath ") != string::npos)
-            outputDir = getTokenS(line, "-outputPath ");
-        if(line.find("-tcf ") != string::npos)
-            tcfFile = getTokenS(line, "-tcf ");
-        if(line.find("-false_path_file ") != string::npos)
-            falsePathFile = getTokenS(line, "-false_path_file ");
-        if(line.find("-v ") != string::npos)
-            verilogFile = getTokenS(line, "-v ");
-        if(line.find("-min_route_layer ") != string::npos)
-            min_route_layer = getTokenS(line, "-min_route_layer ");
-        if(line.find("-max_route_layer ") != string::npos)
-            max_route_layer = getTokenS(line, "-max_route_layer ");
-        if(line.find("-use_gr_rc ") != string::npos) {
-            const int use_gr_rc_value = getTokenI(line, "-use_gr_rc ");
+        else if(opt.key == "-def" && opt.has_value)
+            defFile = opt.value;
+        else if(opt.key == "-spef" && opt.has_value)
+            spefFile = opt.value;
+        else if(opt.key == "-outputPath" && opt.has_value)
+            outputDir = opt.value;
+        else if(opt.key == "-tcf" && opt.has_value)
+            tcfFile = opt.value;
+        else if(opt.key == "-false_path_file" && opt.has_value)
+            falsePathFile = opt.value;
+        else if(opt.key == "-v" && opt.has_value)
+            verilogFile = opt.value;
+        else if(opt.key == "-min_route_layer" && opt.has_value)
+            min_route_layer = opt.value;
+        else if(opt.key == "-max_route_layer" && opt.has_value)
+            max_route_layer = opt.value;
+        else if(opt.key == "-use_gr_rc" && opt.has_value) {
+            const int use_gr_rc_value = ecc::parseOptionInt(opt);
             if(use_gr_rc_value != 0 && use_gr_rc_value != 1) {
                 cout << "Error: -use_gr_rc must be 0 or 1." << endl;
                 exit(1);
             }
             use_gr_rc = use_gr_rc_value == 1;
         }
-        if(line.find("-gr_rc_congestion_iterations ") != string::npos) {
-            const int value =
-                getTokenI(line, "-gr_rc_congestion_iterations ");
+        else if(opt.key == "-gr_rc_congestion_iterations" && opt.has_value) {
+            const int value = ecc::parseOptionInt(opt);
             if(value != 10 && value != 50) {
                 cout << "Error: -gr_rc_congestion_iterations must be 10 or 50."
                      << endl;
@@ -9611,58 +9577,59 @@ void Sizer::readCmdFile(string cmdFileStr) {
             }
             gr_rc_congestion_iterations = value;
         }
-        if(line.find("-equiv_cell_sort ") != string::npos)
-            setEquivCellSortMode(getTokenS(line, "-equiv_cell_sort "));
-        if(line.find("-sdc ") != string::npos)
-            sdcFile = getTokenS(line, "-sdc ");
-        if(line.find("-timerSdc ") != string::npos)
-            timerSdcFile = getTokenS(line, "-timerSdc ");
-        if(line.find("-dp_padding ") != string::npos)
-            dp_padding = getTokenI(line, "-dp_padding ");
-        if(line.find("-ck ") != string::npos)
-            clockName = getTokenS(line, "-ck ");
-        if(line.find("-n ") != string::npos)
-            swapstep = getTokenI(line, "-n ");
-        if(line.find("-sf ") != string::npos)
-            sensFunc = getTokenI(line, "-sf ");
-        if(line.find("-sf2 ") != string::npos)
-            sensFunc2 = getTokenI(line, "-sf2 ");
-        if(line.find("-tabu ") != string::npos)
-            tabuNum = getTokenI(line, "-tabu ");
-        if(line.find("-tabu_mmmc") != string::npos)
+        else if(opt.key == "-equiv_cell_sort" && opt.has_value)
+            setEquivCellSortMode(opt.value);
+        else if(opt.key == "-sdc" && opt.has_value)
+            sdcFile = opt.value;
+        else if(opt.key == "-timerSdc" && opt.has_value)
+            timerSdcFile = opt.value;
+        else if(opt.key == "-dp_padding" && opt.has_value)
+            dp_padding = ecc::parseOptionInt(opt);
+        else if(opt.key == "-ck" && opt.has_value)
+            clockName = opt.value;
+        else if(opt.key == "-n" && opt.has_value)
+            swapstep = ecc::parseOptionInt(opt);
+        else if(opt.key == "-sf" && opt.has_value)
+            sensFunc = ecc::parseOptionInt(opt);
+        else if(opt.key == "-sf2" && opt.has_value)
+            sensFunc2 = ecc::parseOptionInt(opt);
+        else if(opt.key == "-tabu" && opt.has_value)
+            tabuNum = ecc::parseOptionInt(opt);
+        else if(opt.key == "-tabu_mmmc")
             TABU = true;
-        if(line.find("-compare_tns") != string::npos)
+        else if(opt.key == "-compare_tns")
             COMPARE_TNS = true;
-        if(line.find("-use_attack_new") != string::npos)
+        else if(opt.key == "-use_attack_new")
             use_attack_new = true;
-        if(line.find("-sft ") != string::npos)
-            sensFuncT = getTokenI(line, "-sft ");
-        if(line.find("-sft_norm ") != string::npos)
-            NORM_SFT = getTokenI(line, "-sft_norm ");
-        if(line.find("-slk_th ") != string::npos)
-            SLK_TH = getTokenF(line, "-slk_th ");
-        if(line.find("-final_opt") != string::npos)
+        else if(opt.key == "-sft" && opt.has_value)
+            sensFuncT = ecc::parseOptionInt(opt);
+        else if(opt.key == "-sft_norm" && opt.has_value)
+            NORM_SFT = ecc::parseOptionInt(opt);
+        else if(opt.key == "-slk_th" && opt.has_value)
+            SLK_TH = ecc::parseOptionFloat(opt);
+        else if(opt.key == "-final_opt")
             FINAL_PWR_OPT = true;
-        if(line.find("-kick_move_change") != string::npos)
+        else if(opt.key == "-kick_move_change")
             KICK_MOVE_CHANGE = true;
-        if(line.find("-kick_ratio ") != string::npos)
-            KICK_RATIO = getTokenF(line, "-kick_ratio ");
-        if(line.find("-alpha_stuck ") != string::npos)
-            ALPHA_STUCK = getTokenF(line, "-alpha_stuck ");
-        if(line.find("-setup_margin ") != string::npos)
-            setup_margin = getTokenF(line, "-setup_margin ");
-        if(line.find("-hold_margin ") != string::npos) {
-            const double value = getTokenF(line, "-hold_margin ");
+        else if(opt.key == "-kick_ratio" && opt.has_value)
+            KICK_RATIO = ecc::parseOptionFloat(opt);
+        else if(opt.key == "-alpha_stuck" && opt.has_value)
+            ALPHA_STUCK = ecc::parseOptionFloat(opt);
+        else if(opt.key == "-setup_margin" && opt.has_value) {
+            setup_margin = ecc::parseOptionFloat(opt);
+            setup_margin_explicit = true;
+        }
+        else if(opt.key == "-hold_margin" && opt.has_value) {
+            const double value = ecc::parseOptionDouble(opt);
             if(value < 0.0) {
                 cout << "Error: -hold_margin must be non-negative." << endl;
                 exit(1);
             }
             hold_margin = value;
         }
-        if(line.find("-placement_wire_resistance_ohm_per_um ") !=
-           string::npos) {
-            const double value = getTokenF(
-                line, "-placement_wire_resistance_ohm_per_um ");
+        else if(opt.key == "-placement_wire_resistance_ohm_per_um" &&
+                opt.has_value) {
+            const double value = ecc::parseOptionDouble(opt);
             if(!std::isfinite(value) || value <= 0.0) {
                 cout << "Error: -placement_wire_resistance_ohm_per_um must "
                         "be positive."
@@ -9672,14 +9639,12 @@ void Sizer::readCmdFile(string cmdFileStr) {
             placement_wire_resistance = value;
             placement_wire_rc_explicit = true;
         }
-        if(line.find("-placement_wire_rc_corner ") != string::npos) {
-            placement_wire_rc_corner =
-                getTokenS(line, "-placement_wire_rc_corner ");
+        else if(opt.key == "-placement_wire_rc_corner" && opt.has_value) {
+            placement_wire_rc_corner = opt.value;
         }
-        if(line.find("-placement_wire_capacitance_pf_per_um ") !=
-           string::npos) {
-            const double value = getTokenF(
-                line, "-placement_wire_capacitance_pf_per_um ");
+        else if(opt.key == "-placement_wire_capacitance_pf_per_um" &&
+                opt.has_value) {
+            const double value = ecc::parseOptionDouble(opt);
             if(!std::isfinite(value) || value <= 0.0) {
                 cout << "Error: -placement_wire_capacitance_pf_per_um must "
                         "be positive."
@@ -9689,23 +9654,23 @@ void Sizer::readCmdFile(string cmdFileStr) {
             placement_wire_capacitance = value;
             placement_wire_rc_explicit = true;
         }
-        if(line.find("-def_out_path ") != string::npos)
-            resultDefFile = getTokenS(line, "-def_out_path ");
-        if(line.find("-verilog_out_path ") != string::npos)
-            resultVerilogFile = getTokenS(line, "-verilog_out_path ");
-        if(line.find("-stuck_th ") != string::npos)
-            STUCK_THRES = getTokenF(line, "-stuck_th ");
-        if(line.find("-kick_step ") != string::npos)
-            KICK_STEP = getTokenI(line, "-kick_step ");
-        if(line.find("-kick_slack ") != string::npos)
-            KICK_SLACK = getTokenF(line, "-kick_slack ");
-        if(line.find("-kick_max_iter ") != string::npos)
-            KICK_MAX = getTokenI(line, "-kick_max_iter ");
-        if(line.find("-GWTW_max_iter ") != string::npos) {
-            GWTW_MAX = getTokenI(line, "-GWTW_max_iter ");
+        else if(opt.key == "-def_out_path" && opt.has_value)
+            resultDefFile = opt.value;
+        else if(opt.key == "-verilog_out_path" && opt.has_value)
+            resultVerilogFile = opt.value;
+        else if(opt.key == "-stuck_th" && opt.has_value)
+            STUCK_THRES = ecc::parseOptionFloat(opt);
+        else if(opt.key == "-kick_step" && opt.has_value)
+            KICK_STEP = ecc::parseOptionInt(opt);
+        else if(opt.key == "-kick_slack" && opt.has_value)
+            KICK_SLACK = ecc::parseOptionFloat(opt);
+        else if(opt.key == "-kick_max_iter" && opt.has_value)
+            KICK_MAX = ecc::parseOptionInt(opt);
+        else if(opt.key == "-GWTW_max_iter" && opt.has_value) {
+            GWTW_MAX = ecc::parseOptionInt(opt);
         }
-        if(line.find("-GWTW_div ") != string::npos) {
-            GWTW_DIV = getTokenI(line, "-GWTW_div ");
+        else if(opt.key == "-GWTW_div" && opt.has_value) {
+            GWTW_DIV = ecc::parseOptionInt(opt);
             if(GWTW_flag) {
                 if(thread_flag) {
                     GWTW_DIV = (int)MAX_THREAD / GWTW_NUM_START;
@@ -9719,8 +9684,8 @@ void Sizer::readCmdFile(string cmdFileStr) {
                 GWTW_flag = true;
             }
         }
-        if(line.find("-GWTW_num_start ") != string::npos) {
-            GWTW_NUM_START = getTokenI(line, "-GWTW_num_start ");
+        else if(opt.key == "-GWTW_num_start" && opt.has_value) {
+            GWTW_NUM_START = ecc::parseOptionInt(opt);
             if(GWTW_flag) {
                 if(thread_flag) {
                     GWTW_NUM_START = (int)MAX_THREAD / GWTW_DIV;
@@ -9734,524 +9699,444 @@ void Sizer::readCmdFile(string cmdFileStr) {
                 GWTW_flag = true;
             }
         }
-        if(line.find("-max_tran_gb ") != string::npos)
-            SLEW_GB = getTokenF(line, "-max_tran_gb ");
-        if(line.find("-max_targets ") != string::npos)
-            MAX_TARGETS = getTokenI(line, "-max_targets ");
-        if(line.find("-max_trials ") != string::npos)
-            MAX_TRIALS = getTokenI(line, "-max_trials ");
-        if(line.find("-min_vt") != string::npos)
-            MIN_VT = getTokenI(line, "-min_vt");
-        if(line.find("-min_size") != string::npos)
-            MIN_SIZE = getTokenI(line, "-min_size");
-        if(line.find("-kick_method ") != string::npos)
-            KICK_METHOD = getTokenI(line, "-kick_method ");
-        if(line.find("-kick_sft ") != string::npos)
-            KICK_SFT = getTokenI(line, "-kick_sft ");
-        if(line.find("-multi_step ") != string::npos)
-            MULTI_STEP = getTokenI(line, "-multi_step ");
-        if(line.find("-attack_ratio ") != string::npos)
-            ATTACK_RATIO = getTokenI(line, "-attack_ratio ");
-        if(line.find("-multi_step_kick ") != string::npos)
-            MULTI_STEP_KICK = getTokenI(line, "-multi_step_kick ");
-        if(line.find("-update_list") != string::npos)
+        else if(opt.key == "-max_tran_gb" && opt.has_value)
+            SLEW_GB = ecc::parseOptionFloat(opt);
+        else if(opt.key == "-max_targets" && opt.has_value)
+            MAX_TARGETS = ecc::parseOptionInt(opt);
+        else if(opt.key == "-max_trials" && opt.has_value)
+            MAX_TRIALS = ecc::parseOptionInt(opt);
+        else if(opt.key == "-min_vt" && opt.has_value)
+            MIN_VT = ecc::parseOptionInt(opt);
+        else if(opt.key == "-min_size" && opt.has_value)
+            MIN_SIZE = ecc::parseOptionInt(opt);
+        else if(opt.key == "-kick_method" && opt.has_value)
+            KICK_METHOD = ecc::parseOptionInt(opt);
+        else if(opt.key == "-kick_sft" && opt.has_value)
+            KICK_SFT = ecc::parseOptionInt(opt);
+        else if(opt.key == "-multi_step" && opt.has_value)
+            MULTI_STEP = ecc::parseOptionInt(opt);
+        else if(opt.key == "-attack_ratio" && opt.has_value)
+            ATTACK_RATIO = ecc::parseOptionInt(opt);
+        else if(opt.key == "-multi_step_kick" && opt.has_value)
+            MULTI_STEP_KICK = ecc::parseOptionInt(opt);
+        else if(opt.key == "-update_list")
             UPDATE_LIST = true;
-        if(line.find("-st ") != string::npos)
-            stopCond = getTokenI(line, "-st ");
-        if(line.find("-opt_effort ") != string::npos)
-            optEffort = getTokenI(line, "-opt_effort ");
-        if(line.find("-maxTr ") != string::npos)
-            MAX_TRAN_CONST = getTokenF(line, "-maxTr ");
-        if(line.find("-g ") != string::npos)
-            GUARD_BAND = getTokenF(line, "-g ");
-        if(line.find("-preplace_gain") != string::npos) {
+        else if(opt.key == "-st" && opt.has_value)
+            stopCond = ecc::parseOptionInt(opt);
+        else if(opt.key == "-opt_effort" && opt.has_value)
+            optEffort = ecc::parseOptionInt(opt);
+        else if(opt.key == "-maxTr" && opt.has_value)
+            MAX_TRAN_CONST = ecc::parseOptionFloat(opt);
+        else if(opt.key == "-g" && opt.has_value)
+            GUARD_BAND = ecc::parseOptionFloat(opt);
+        else if(opt.key == "-preplace_gain") {
             preplaceMode = true;
             preplaceGain = true;
         }
-        else if(line.find("-preplace") != string::npos)
+        else if(opt.key == "-preplace")
             preplaceMode = true;
-        if(line.find("-hold_only") != string::npos)
+        else if(opt.key == "-hold_only")
             holdOnlyMode = true;
-        if(line.find("-postroute") != string::npos) {
+        else if(opt.key == "-postroute") {
             postrouteMode = true;
-            if(line.find("-setup_margin ") == string::npos) {
+            if(!setup_margin_explicit) {
                 setup_margin = 0.02;
             }
         }
-        if(line.find("-no_blockage_aware_steiner") != string::npos) {
+        else if(opt.key == "-no_blockage_aware_steiner") {
             blockageAwareSteiner = false;
         }
-        else if(line.find("-blockage_aware_steiner ") != string::npos) {
-            blockageAwareSteiner = (getTokenI(line, "-blockage_aware_steiner ") != 0);
+        else if(opt.key == "-blockage_aware_steiner") {
+            blockageAwareSteiner =
+                opt.has_value ? (ecc::parseOptionInt(opt) != 0) : true;
         }
-        else if(line.find("-blockage_aware_steiner") != string::npos) {
-            blockageAwareSteiner = true;
-        }
-        if(line.find("-ideal_clock") != string::npos)
+        else if(opt.key == "-ideal_clock")
             idealClockMode = true;
-        if(line.find("-legalize_only") != string::npos)
+        else if(opt.key == "-legalize_only")
             legalizeOnlyMode = true;
-        if(line.find("-use_native_abacus ") != string::npos)
-            use_native_abacus = getTokenI(line, "-use_native_abacus ");
-        if(line.find("-vout ") != string::npos)
-            verilogOutFile = getTokenS(line, "-vout ");
-        if(line.find("-defout ") != string::npos)
-            defOutFile = getTokenS(line, "-defout ");
-        if(line.find("-spefout ") != string::npos)
-            spefOutFile = getTokenS(line, "-spefout ");
-        if(line.find("-ptOpt ") != string::npos)
-            ptOption = getTokenS(line, "-ptOpt ");
-        if(line.find("-ptCmd ") != string::npos)
-            ptCmd = getTokenS(line, "-ptCmd ");
-        if(line.find("-ptLog") != string::npos)
+        else if(opt.key == "-use_native_abacus" && opt.has_value)
+            use_native_abacus = ecc::parseOptionInt(opt);
+        else if(opt.key == "-vout" && opt.has_value)
+            verilogOutFile = opt.value;
+        else if(opt.key == "-defout" && opt.has_value)
+            defOutFile = opt.value;
+        else if(opt.key == "-spefout" && opt.has_value)
+            spefOutFile = opt.value;
+        else if(opt.key == "-ptOpt" && opt.has_value)
+            ptOption = opt.value;
+        else if(opt.key == "-ptCmd" && opt.has_value)
+            ptCmd = opt.value;
+        else if(opt.key == "-ptLog")
             ptLogSave = true;
-        if(line.find("-mmmc") != string::npos)
+        else if(opt.key == "-mmmc")
             mmmcOn = true;
-        if(line.find("-mmmcFile ") != string::npos) {
-            mmmcFiles.push_back(getTokenS(line, "-mmmcFile "));
+        else if(opt.key == "-mmmcFile" && opt.has_value) {
+            mmmcOn = true;
+            mmmcFiles.push_back(opt.value);
         }
-        if(line.find("-useETS") != string::npos)
+        else if(opt.key == "-useETS")
             useETS = true;
-        if(line.find("-useTempus") != string::npos) {
+        else if(opt.key == "-useTempus") {
             useTempus = true;
             useETS = true;
         }
-        if(line.find("-useOpenSTA") != string::npos) {
+        else if(opt.key == "-useOpenSTA") {
             useOpenSTA = true;
         }
-        if(line.find("-noSPEF") != string::npos)
+        else if(opt.key == "-noSPEF")
             noSPEF = true;
-        if(line.find("-noDEF") != string::npos)
+        else if(opt.key == "-noDEF")
             noDEF = true;
-        if(line.find("-preplace") != string::npos)
-            preplaceMode = true;
-        if(line.find("-eco") != string::npos)
+        else if(opt.key == "-eco")
             exePNRFlag = true;
-        if(line.find("-chkWNS") != string::npos)
+        else if(opt.key == "-chkWNS")
             chkWNSFlag = true;
-        if(line.find("-totPWR") != string::npos)
+        else if(opt.key == "-totPWR")
             totPWRFlag = true;
-        if(line.find("-saif") != string::npos)
-            saifFile = getTokenS(line, "-saif ");
-        if(line.find("-swapList") != string::npos)
-            swapFile = getTokenS(line, "-swapList ");
-        if(line.find("-dont_touch_inst ") != string::npos)
-            dontTouchInst.push_back(getTokenS(line, "-dont_touch_inst "));
-        if(line.find("-dont_touch_cell ") != string::npos)
-            dontTouchCell.push_back(getTokenS(line, "-dont_touch_cell "));
-
-        if(line.find("-dont_touch_list ") != string::npos)
-            dontTouchFile = getTokenS(line, "-dont_touch_list ");
-
-        if(line.find("-dont_use_list ") != string::npos)
-            dontUseFile = getTokenS(line, "-dont_use_list ");
-
-        if(line.find("-dont_touch_cell_list ") != string::npos)
-            dontTouchCellFile = getTokenS(line, "-dont_touch_cell_list ");
-
-        if(line.find("-soceScr") != string::npos)
-            soceScriptFile = getTokenS(line, "-soceScr ");
-
-        if(line.find("-etsScr") != string::npos)
-            etsScriptFile = getTokenS(line, "-etsScr ");
-
-        if(line.find("-ptScr") != string::npos)
-            ptScriptFile = getTokenS(line, "-ptScr ");
-
-        if(line.find("-ptLaunchScr") != string::npos)
-            ptLaunchScriptFile = getTokenS(line, "-ptLaunchScr ");
-
-        if(line.find("-soceBin") != string::npos)
-            soceBin = getTokenS(line, "-soceBin ");
-
-        if(line.find("-ptport ") != string::npos) {
-            PTPORT = getTokenI(line, "-ptport ");
+        else if(opt.key == "-saif" && opt.has_value)
+            saifFile = opt.value;
+        else if(opt.key == "-swapList" && opt.has_value)
+            swapFile = opt.value;
+        else if(opt.key == "-dont_touch_inst" && opt.has_value)
+            dontTouchInst.push_back(opt.value);
+        else if(opt.key == "-dont_touch_cell" && opt.has_value)
+            dontTouchCell.push_back(opt.value);
+        else if(opt.key == "-dont_touch_list" && opt.has_value)
+            dontTouchFile = opt.value;
+        else if(opt.key == "-dont_use_list" && opt.has_value)
+            dontUseFile = opt.value;
+        else if(opt.key == "-dont_touch_cell_list" && opt.has_value)
+            dontTouchCellFile = opt.value;
+        else if(opt.key == "-soceScr" && opt.has_value)
+            soceScriptFile = opt.value;
+        else if(opt.key == "-etsScr" && opt.has_value)
+            etsScriptFile = opt.value;
+        else if(opt.key == "-ptScr" && opt.has_value)
+            ptScriptFile = opt.value;
+        else if(opt.key == "-ptLaunchScr" && opt.has_value)
+            ptLaunchScriptFile = opt.value;
+        else if(opt.key == "-soceBin" && opt.has_value)
+            soceBin = opt.value;
+        else if(opt.key == "-ptport" && opt.has_value) {
+            PTPORT = ecc::parseOptionInt(opt);
             PTPORT = get_available_port(PTPORT);
         }
-
-        if(line.find("-soceport ") != string::npos) {
-            PNRPORT = getTokenI(line, "-soceport ");
+        else if(opt.key == "-soceport" && opt.has_value) {
+            PNRPORT = ecc::parseOptionInt(opt);
         }
-
-        if(line.find("-ptnum ") != string::npos) {
-            PTNUM = getTokenI(line, "-ptnum ");
+        else if(opt.key == "-ptnum" && opt.has_value) {
+            PTNUM = ecc::parseOptionInt(opt);
         }
-
-        if(line.find("-prft_ptnum ") != string::npos) {
-            PRFT_PTNUM = getTokenI(line, "-prft_ptnum ");
+        else if(opt.key == "-prft_ptnum" && opt.has_value) {
+            PRFT_PTNUM = ecc::parseOptionInt(opt);
         }
-
-        if(line.find("-thread ") != string::npos) {
-            MAX_THREAD = getTokenI(line, "-thread ");
+        else if(opt.key == "-thread" && opt.has_value) {
+            MAX_THREAD = ecc::parseOptionInt(opt);
             thread_flag = true;
         }
-
-        if(line.find("-hold") != string::npos) {
+        else if(opt.key == "-hold") {
             HOLD_CHECK = true;
         }
-
-        if(line.find("-timeout ") != string::npos) {
-            TIMEOUT = getTokenI(line, "-timeout ");
+        else if(opt.key == "-timeout" && opt.has_value) {
+            TIMEOUT = ecc::parseOptionInt(opt);
         }
-
-        if(line.find("-verbose ") != string::npos) {
-            VERBOSE = getTokenI(line, "-verbose ");
+        else if(opt.key == "-verbose" && opt.has_value) {
+            VERBOSE = ecc::parseOptionInt(opt);
         }
-
-        if(line.find("-corr_dyn") != string::npos) {
+        else if(opt.key == "-corr_dyn") {
             CORR_DYN = true;
         }
-
-        if(line.find("-dm ") != string::npos) {
-            string tmp = getTokenS(line, "-dm ");
-            WIRE_METRIC = str2DelayMetric(tmp.c_str());
+        else if(opt.key == "-dm" && opt.has_value) {
+            WIRE_METRIC = str2DelayMetric(opt.value.c_str());
         }
-
-        if(line.find("-sm ") != string::npos) {
-            string tmp = getTokenS(line, "-sm ");
-            SLEW_METRIC = str2SlewMetric(tmp.c_str());
+        else if(opt.key == "-sm" && opt.has_value) {
+            SLEW_METRIC = str2SlewMetric(opt.value.c_str());
         }
-
-        if(line.find("-cm ") != string::npos) {
-            string tmp = getTokenS(line, "-cm ");
-            CAP_METRIC = str2CapMetric(tmp.c_str());
+        else if(opt.key == "-cm" && opt.has_value) {
+            CAP_METRIC = str2CapMetric(opt.value.c_str());
         }
-
-        if(line.find("-test ") != string::npos) {
-            TEST_MODE = getTokenS(line, "-test ");
+        else if(opt.key == "-test" && opt.has_value) {
+            TEST_MODE = opt.value;
         }
-        if(line.find("-debug_net ") != string::npos) {
-            debug_net = getTokenS(line, "-debug_net ");
+        else if(opt.key == "-debug_net" && opt.has_value) {
+            debug_net = opt.value;
         }
-        if(line.find("-ista_max_visit ") != string::npos) {
-            MAX_VISIT = getTokenI(line, "-ista_max_visit ");
+        else if(opt.key == "-ista_max_visit" && opt.has_value) {
+            MAX_VISIT = ecc::parseOptionInt(opt);
         }
-        if(line.find("-use_full_sta") != string::npos) {
+        else if(opt.key == "-use_full_sta") {
             USE_FULL_STA = true;
         }
-
-        if(line.find("-use_full_sta2") != string::npos) {
+        else if(opt.key == "-use_full_sta2") {
             USE_FULL_STA2 = true;
         }
-        if(line.find("-ista_test_cnt ") != string::npos) {
-            timerTestCnt = getTokenI(line, "-ista_test_cnt ");
+        else if(opt.key == "-ista_test_cnt" && opt.has_value) {
+            timerTestCnt = ecc::parseOptionInt(opt);
         }
-        if(line.find("-ista_test_cell ") != string::npos) {
-            timerTestCell = getTokenI(line, "-ista_test_cell ");
+        else if(opt.key == "-ista_test_cell" && opt.has_value) {
+            timerTestCell = ecc::parseOptionInt(opt);
         }
-        if(line.find("-test_cell ") != string::npos) {
-            testCells.push_back(getTokenS(line, "-test_cell "));
+        else if(opt.key == "-test_cell" && opt.has_value) {
+            testCells.push_back(opt.value);
         }
-        if(line.find("-ista_test_move ") != string::npos) {
-            timerTestMove = getTokenI(line, "-ista_test_move ");
+        else if(opt.key == "-ista_test_move" && opt.has_value) {
+            timerTestMove = ecc::parseOptionInt(opt);
         }
-
-        if(line.find("-gtr1 ") != string::npos) {
-            string tmp = getTokenS(line, "-gtr1 ");
-            GTR_METRIC1 = str2GTRMetric(tmp.c_str());
+        else if(opt.key == "-gtr1" && opt.has_value) {
+            GTR_METRIC1 = str2GTRMetric(opt.value.c_str());
         }
-
-        if(line.find("-gtr2 ") != string::npos) {
-            string tmp = getTokenS(line, "-gtr2 ");
-            GTR_METRIC2 = str2GTRMetric(tmp.c_str());
+        else if(opt.key == "-gtr2" && opt.has_value) {
+            GTR_METRIC2 = str2GTRMetric(opt.value.c_str());
         }
-        if(line.find("-use_pt") != string::npos) {
+        else if(opt.key == "-use_pt") {
             USE_PT = true;
         }
-        if(line.find("-corr_pt") != string::npos) {
+        else if(opt.key == "-corr_pt") {
             CORR_PT = true;
         }
-        if(line.find("-no_corr_pt_file") != string::npos) {
+        else if(opt.key == "-no_corr_pt_file") {
             CORR_PT_FILE = false;
         }
-
-        if(line.find("-corr_pt_m ") != string::npos) {
-            string tmp = getTokenS(line, "-corr_pt_m ");
-            CORR_PT_METRIC = str2CorrPTMetric(tmp.c_str());
+        else if(opt.key == "-corr_pt_m" && opt.has_value) {
+            CORR_PT_METRIC = str2CorrPTMetric(opt.value.c_str());
         }
-
-        if(line.find("-max_cell_slack ") != string::npos) {
-            MAX_CELL_SLACK = getTokenF(line, "-max_cell_slack ");
+        else if(opt.key == "-max_cell_slack" && opt.has_value) {
+            MAX_CELL_SLACK = ecc::parseOptionFloat(opt);
         }
-
-        if(line.find("-slack_margin ") != string::npos) {
-            slack_margin = getTokenF(line, "-slack_margin ");
+        else if(opt.key == "-slack_margin" && opt.has_value) {
+            slack_margin = ecc::parseOptionFloat(opt);
         }
-
-        if(line.find("-slack_margin2 ") != string::npos) {
-            slack_margin2 = getTokenF(line, "-slack_margin2 ");
+        else if(opt.key == "-slack_margin2" && opt.has_value) {
+            slack_margin2 = ecc::parseOptionFloat(opt);
         }
-        if(line.find("-no_topo") != string::npos) {
+        else if(opt.key == "-no_topo") {
             NO_TOPO = true;
         }
-
-        if(line.find("-trial_rate ") != string::npos) {
-            TRIAL_RATE = getTokenF(line, "-trial_rate ");
+        else if(opt.key == "-trial_rate" && opt.has_value) {
+            TRIAL_RATE = ecc::parseOptionFloat(opt);
         }
-        if(line.find("-trial_move_num ") != string::npos) {
+        else if(opt.key == "-trial_move_num" && opt.has_value) {
             TRIAL_MOVE = true;
-            TRIAL_MOVE_NUM = getTokenI(line, "-trial_move_num ");
+            TRIAL_MOVE_NUM = ecc::parseOptionInt(opt);
         }
-
-        if(line.find("-gbgtr ") != string::npos) {
-            GUARD_BAND_GTR = getTokenF(line, "-gbgtr ");
+        else if(opt.key == "-gbgtr" && opt.has_value) {
+            GUARD_BAND_GTR = ecc::parseOptionFloat(opt);
         }
-
-        if(line.find("-gb2ndgtr ") != string::npos) {
-            GUARD_BAND_2ND_GTR = getTokenF(line, "-gb2ndgtr ");
+        else if(opt.key == "-gb2ndgtr" && opt.has_value) {
+            GUARD_BAND_2ND_GTR = ecc::parseOptionFloat(opt);
         }
-
-        if(line.find("-prft_only") != string::npos) {
+        else if(opt.key == "-prft_only") {
             PRFT_ONLY = true;
-            // PRFT_FI = getTokenS(line,"-prft_only");
         }
-
-        if(line.find("-gtr_only") != string::npos) {
+        else if(opt.key == "-gtr_only") {
             LEAKOPT = false;
         }
-
-        if(line.find("-timing_recovery") != string::npos) {
+        else if(opt.key == "-timing_recovery") {
             TIMING_RECOVERY = true;
         }
-
-        if(line.find("-gtr_w_pt_only") != string::npos) {
+        else if(opt.key == "-gtr_w_pt_only") {
             GTRWPT_ONLY = true;
         }
-        if(line.find("-x") != string::npos) {
-            X_IN = getTokenF(line, "-x");
+        else if(opt.key == "-x" && opt.has_value) {
+            X_IN = ecc::parseOptionFloat(opt);
         }
-        if(line.find("-exp") != string::npos) {
-            EXP_IN = getTokenF(line, "-exp");
+        else if(opt.key == "-exp" && opt.has_value) {
+            EXP_IN = ecc::parseOptionFloat(opt);
         }
-
-        if(line.find("-gtr_input") != string::npos) {
+        else if(opt.key == "-gtr_input" && opt.has_value) {
             GTR_IN = true;
-            GTR_FI = getTokenS(line, "-gtr_input");
+            GTR_FI = opt.value;
         }
-
-        if(line.find("-clk_diff") != string::npos) {
-            DIFFICULTY = getTokenI(line, "-clk_diff");
+        else if(opt.key == "-clk_diff" && opt.has_value) {
+            DIFFICULTY = ecc::parseOptionInt(opt);
         }
-
-        if(line.find("-fast") != string::npos) {
+        else if(opt.key == "-fast") {
             FAST = true;
             if(!set_margin)
                 STA_MARGIN = 0.003;
         }
-        if(line.find("-sta_m ") != string::npos) {
-            STA_MARGIN = getTokenF(line, "-sta_m ");
+        else if(opt.key == "-sta_m" && opt.has_value) {
+            STA_MARGIN = ecc::parseOptionFloat(opt);
             set_margin = true;
         }
-
-        if(line.find("-all_pin_chk") != string::npos) {
+        else if(opt.key == "-all_pin_chk") {
             DATA_PIN_ONLY = false;
         }
-
-        if(line.find("-var_gb") != string::npos) {
+        else if(opt.key == "-var_gb") {
             VAR_GB = true;
         }
-
-        if(line.find("-var_gb_th ") != string::npos) {
-            VAR_GB_TH = getTokenF(line, "-var_gb_th ");
+        else if(opt.key == "-var_gb_th" && opt.has_value) {
+            VAR_GB_TH = ecc::parseOptionFloat(opt);
         }
-
-        if(line.find("-var_gb_rate ") != string::npos) {
-            VAR_GB_RATE = getTokenF(line, "-var_gb_rate ");
+        else if(opt.key == "-var_gb_rate" && opt.has_value) {
+            VAR_GB_RATE = ecc::parseOptionFloat(opt);
         }
-
-        if(line.find("-nobg") != string::npos) {
+        else if(opt.key == "-nobg") {
             BACKGROUND = false;
         }
-
-        if(line.find("-bg") != string::npos) {
+        else if(opt.key == "-bg") {
             BACKGROUND = true;
         }
-
-        if(line.find("-size_file") != string::npos) {
-            UD_FI = getTokenS(line, "-size_file");
+        else if(opt.key == "-size_file" && opt.has_value) {
+            UD_FI = opt.value;
         }
-
-        if(line.find("-log") != string::npos) {
+        else if(opt.key == "-log") {
             NO_LOG = false;
         }
-
-        if(line.find("-alpha ") != string::npos) {
-            ALPHA = getTokenF(line, "-alpha ");
+        else if(opt.key == "-alpha" && opt.has_value) {
+            ALPHA = ecc::parseOptionFloat(opt);
         }
-
-        if(line.find("-norm_factor ") != string::npos) {
-            NORMALIZE_FACTOR = getTokenF(line, "-norm_factor ");
+        else if(opt.key == "-norm_factor" && opt.has_value) {
+            NORMALIZE_FACTOR = ecc::parseOptionFloat(opt);
         }
-
-        if(line.find("-gamma ") != string::npos) {
-            GAMMA = getTokenF(line, "-gamma ");
+        else if(opt.key == "-gamma" && opt.has_value) {
+            GAMMA = ecc::parseOptionFloat(opt);
         }
-
-        if(line.find("-slew_th ") != string::npos) {
-            SLEW_TH = getTokenF(line, "-slew_th ");
+        else if(opt.key == "-slew_th" && opt.has_value) {
+            SLEW_TH = ecc::parseOptionFloat(opt);
         }
-
-        if(line.find("-no_seq_opt") != string::npos) {
+        else if(opt.key == "-no_seq_opt") {
             NO_SEQ_OPT = true;
         }
-
-        if(line.find("-clkbuf_opt") != string::npos) {
+        else if(opt.key == "-clkbuf_opt") {
             NO_CLKBUF_OPT = false;
         }
-
-        if(line.find("-threshold ") != string::npos) {
-            THRESHOLD = getTokenF(line, "-threshold ");
+        else if(opt.key == "-threshold" && opt.has_value) {
+            THRESHOLD = ecc::parseOptionFloat(opt);
         }
-
-        if(line.find("-offset ") != string::npos) {
-            OFFSET = getTokenF(line, "-offset ");
+        else if(opt.key == "-offset" && opt.has_value) {
+            OFFSET = ecc::parseOptionFloat(opt);
         }
-
-        if(line.find("-same_ss_limit ") != string::npos) {
-            SAME_SS_LIMIT = getTokenI(line, "-same_ss_limit ");
+        else if(opt.key == "-same_ss_limit" && opt.has_value) {
+            SAME_SS_LIMIT = ecc::parseOptionInt(opt);
         }
-
-        if(line.find("-power_opt_gb ") != string::npos) {
-            POWER_OPT_GB = getTokenF(line, "-power_opt_gb ");
+        else if(opt.key == "-power_opt_gb" && opt.has_value) {
+            POWER_OPT_GB = ecc::parseOptionFloat(opt);
         }
-
-        if(line.find("-timing_opt_gb ") != string::npos) {
-            TIMING_OPT_GB = getTokenF(line, "-timing_opt_gb ");
+        else if(opt.key == "-timing_opt_gb" && opt.has_value) {
+            TIMING_OPT_GB = ecc::parseOptionFloat(opt);
         }
-
-        if(line.find("-crit_path_ratio ") != string::npos) {
-            CRIT_PATH_RATIO = getTokenF(line, "-crit_path_ratio ");
+        else if(opt.key == "-crit_path_ratio" && opt.has_value) {
+            CRIT_PATH_RATIO = ecc::parseOptionFloat(opt);
         }
-
-        if(line.find("-release ") != string::npos) {
+        else if(opt.key == "-release" && opt.has_value) {
             RELEASE = true;
-            RELEASE_MODE = getTokenI(line, "-release ");
+            RELEASE_MODE = ecc::parseOptionInt(opt);
         }
-
-        if(line.find("-power_opt_wns") != string::npos) {
+        else if(opt.key == "-power_opt_wns" && opt.has_value) {
             SAFE_LEAK_OPT = true;
-            SAFE_LEAK_OPT_GB = getTokenF(line, "-power_opt_wns ");
+            SAFE_LEAK_OPT_GB = ecc::parseOptionFloat(opt);
         }
-
-        if(line.find("-toler_val ") != string::npos) {
-            TOLERANCE = getTokenF(line, "-toler_val ");
+        else if(opt.key == "-toler_val" && opt.has_value) {
+            TOLERANCE = ecc::parseOptionFloat(opt);
         }
-
-        if(line.find("-toler_stop ") != string::npos) {
-            TOLER_STOP = getTokenF(line, "-toler_stop ");
+        else if(opt.key == "-toler_stop" && opt.has_value) {
+            TOLER_STOP = ecc::parseOptionFloat(opt);
         }
-
-        if(line.find("-toler_step") != string::npos) {
+        else if(opt.key == "-toler_step") {
             TOLER_STEP = true;
         }
-
-        if(line.find("-toler_num") != string::npos) {
-            TOLER_NUM = getTokenI(line, "-toler_num ");
+        else if(opt.key == "-toler_num" && opt.has_value) {
+            TOLER_NUM = ecc::parseOptionInt(opt);
         }
-
-        if(line.find("-crislack") != string::npos) {
-            CRISLACK = getTokenF(line, "-crislack");
+        else if(opt.key == "-crislack" && opt.has_value) {
+            CRISLACK = ecc::parseOptionFloat(opt);
         }
-
-        if(line.find("-beta") != string::npos) {
-            BETA = getTokenF(line, "-beta");
+        else if(opt.key == "-beta" && opt.has_value) {
+            BETA = ecc::parseOptionFloat(opt);
         }
-
-        if(line.find("-vt_only") != string::npos) {
+        else if(opt.key == "-vt_only") {
             VT_ONLY = true;
         }
-
-        if(line.find("-size_only") != string::npos) {
+        else if(opt.key == "-size_only") {
             SIZE_ONLY = true;
         }
-        if(line.find("-fix_cap ") != string::npos) {
-            const int value = getTokenI(line, "-fix_cap ");
-            if(value != 0 && value != 1) {
-                cout << "Error: -fix_cap must be 0 or 1." << endl;
-                exit(1);
+        else if(opt.key == "-fix_cap") {
+            if(opt.has_value) {
+                const int value = ecc::parseOptionInt(opt);
+                if(value != 0 && value != 1) {
+                    cout << "Error: -fix_cap must be 0 or 1." << endl;
+                    exit(1);
+                }
+                FIX_CAP_REPAIR = value == 1;
             }
-            FIX_CAP_REPAIR = value == 1;
-        }
-        else if(line.find("-fix_cap") != string::npos) {
-            FIX_CAP_REPAIR = true;
-        }
-        if(line.find("-fix_slew ") != string::npos) {
-            const int value = getTokenI(line, "-fix_slew ");
-            if(value != 0 && value != 1) {
-                cout << "Error: -fix_slew must be 0 or 1." << endl;
-                exit(1);
+            else {
+                FIX_CAP_REPAIR = true;
             }
-            FIX_SLEW_REPAIR = value == 1;
         }
-        else if(line.find("-fix_slew") != string::npos) {
-            FIX_SLEW_REPAIR = true;
-        }
-        if(line.find("-fix_global ") != string::npos) {
-            const int value = getTokenI(line, "-fix_global ");
-            if(value != 0 && value != 1) {
-                cout << "Error: -fix_global must be 0 or 1." << endl;
-                exit(1);
+        else if(opt.key == "-fix_slew") {
+            if(opt.has_value) {
+                const int value = ecc::parseOptionInt(opt);
+                if(value != 0 && value != 1) {
+                    cout << "Error: -fix_slew must be 0 or 1." << endl;
+                    exit(1);
+                }
+                FIX_SLEW_REPAIR = value == 1;
             }
-            FIX_GLOBAL = value == 1;
+            else {
+                FIX_SLEW_REPAIR = true;
+            }
         }
-        else if(line.find("-fix_global") != string::npos) {
-            FIX_GLOBAL = true;
+        else if(opt.key == "-fix_global") {
+            if(opt.has_value) {
+                const int value = ecc::parseOptionInt(opt);
+                if(value != 0 && value != 1) {
+                    cout << "Error: -fix_global must be 0 or 1." << endl;
+                    exit(1);
+                }
+                FIX_GLOBAL = value == 1;
+            }
+            else {
+                FIX_GLOBAL = true;
+            }
         }
-
-        if(line.find("-common_thresh ") != string::npos) {
-            COMMON_THRESH = getTokenF(line, "-common_thresh ");
+        else if(opt.key == "-common_thresh" && opt.has_value) {
+            COMMON_THRESH = ecc::parseOptionFloat(opt);
         }
-
-        if(line.find("-init_worst_path") != string::npos) {
+        else if(opt.key == "-init_worst_path") {
             INIT_WORST_PATH = true;
         }
-        if(line.find("-dont_touch_crit_cell") != string::npos) {
+        else if(opt.key == "-dont_touch_crit_cell") {
             CRIT_CELL_NO_TOUCH = true;
         }
-
-        if(line.find("-iso_tns") != string::npos)
-            ISO_TNS = getTokenF(line, "-iso_tns ");
-
-        if(line.find("-iso_time") != string::npos)
+        else if(opt.key == "-iso_tns" && opt.has_value)
+            ISO_TNS = ecc::parseOptionFloat(opt);
+        else if(opt.key == "-iso_time")
             ISO_TIME = true;
-
-        if(line.find("-peephole ") != string::npos) {
+        else if(opt.key == "-peephole" && opt.has_value) {
             PEEPHOLE = true;
-            PEEPHOLE_NUMCELL = getTokenI(line, "-peephole ");
+            PEEPHOLE_NUMCELL = ecc::parseOptionInt(opt);
         }
-
-        if(line.find("-all_move") != string::npos) {
+        else if(opt.key == "-all_move") {
             ALL_MOVE = true;
         }
-
-        if(line.find("-peephole_iter") != string::npos) {
-            PEEPHOLE_ITER = getTokenI(line, "-peephole_iter ");
+        else if(opt.key == "-peephole_iter" && opt.has_value) {
+            PEEPHOLE_ITER = ecc::parseOptionInt(opt);
         }
-        if(line.find("-old_version") != string::npos) {
+        else if(opt.key == "-old_version") {
             OLD_SIZER = true;
             ALPHA = 0.0;
         }
-        if(line.find("-stm28") != string::npos) {
+        else if(opt.key == "-stm28") {
             NO_FOOTPRINT = true;
             STM28 = true;
         }
-        if(line.find("-asap7") != string::npos) {
+        else if(opt.key == "-asap7") {
             NO_FOOTPRINT = true;
             ASAP7 = true;
         }
-        if(line.find("-tsmc16ff") != string::npos) {
+        else if(opt.key == "-tsmc16ff") {
             NO_FOOTPRINT = true;
         }
-        if(line.find("-check_all_view") != string::npos) {
+        else if(opt.key == "-check_all_view") {
             CHECK_ALL_VIEW = true;
         }
-        if(line.find("-c40") != string::npos) {
+        else if(opt.key == "-c40") {
             NO_FOOTPRINT = true;
             C40 = true;
         }
-
-        if(line.find("-power_worst_view ") != string::npos) {
-            PWR_WORST_VIEW = getTokenI(line, "-power_worst_view ");
+        else if(opt.key == "-power_worst_view" && opt.has_value) {
+            PWR_WORST_VIEW = ecc::parseOptionInt(opt);
         }
     }
 
