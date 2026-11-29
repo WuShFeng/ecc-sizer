@@ -594,6 +594,15 @@ void Sizer::ReportOptions() {
     }
     if(libLibs.size() == 0)
         cout << endl;
+    if(!libMinLibs.empty()) {
+        cout << "MIN LIB LIST   : ";
+        for(unsigned i = 0; i < libMinLibs.size(); ++i) {
+            if(i == 0)
+                cout << libMinLibs[i] << endl;
+            else
+                cout << "                 " << libMinLibs[i] << endl;
+        }
+    }
     cout << "ENV LIB LIST   : ";
     for(unsigned i = 0; i < envlibLibs.size(); ++i) {
         if(i == 0)
@@ -5554,15 +5563,30 @@ void Sizer::runPreplace() {
 // Hold-only mode: repair_timing -hold, legalize, refresh, and repeat once.
 // Input must be placed (parasitics estimated during load). No sizing loop.
 void Sizer::runHoldOnly() {
-    _ckt->_ord_design->evalTclString("report_worst_slack -min -digits 3");
-    _ckt->_ord_design->evalTclString("report_tns -digits 3");
+    auto report_slacks = [&]() {
+        _ckt->_ord_design->evalTclString("report_worst_slack -min -digits 3");
+        _ckt->_ord_design->evalTclString("report_tns -min -digits 3");
+        _ckt->_ord_design->evalTclString("report_worst_slack -max -digits 3");
+        _ckt->_ord_design->evalTclString("report_tns -max -digits 3");
+        if(!libMinLibs.empty() && _ckt->_sta != nullptr) {
+            auto* typ_scene = _ckt->_sta->findScene("typ");
+            auto* min_scene = _ckt->_sta->findScene("min");
+            if(typ_scene != nullptr && min_scene != nullptr) {
+                sta::Slack typ_wns = 0.0f, min_wns = 0.0f;
+                sta::Vertex* v_ign = nullptr;
+                _ckt->_sta->worstSlack(typ_scene, sta::MinMax::max(), typ_wns, v_ign);
+                _ckt->_sta->worstSlack(min_scene, sta::MinMax::min(), min_wns, v_ign);
+                printf("dual_corner_slack typ_setup_wns=%.3f ns min_hold_wns=%.3f ns\n",
+                       typ_wns * 1e9, min_wns * 1e9);
+            }
+        }
+    };
+    report_slacks();
     _ckt->_ord_design->evalTclString(
         "repair_timing -hold -hold_margin " + to_string(hold_margin) +
         " -skip_pin_swap -verbose");
-    _ckt->_ord_design->evalTclString("report_worst_slack -min -digits 3");
-    _ckt->_ord_design->evalTclString("report_tns -digits 3");
     // guard: hold buffering must not have broken setup
-    _ckt->_ord_design->evalTclString("report_worst_slack -max -digits 3");
+    report_slacks();
     {
         const int connected_special_pins
             = ecc::connectMissingWildcardSpecialNetPins(
@@ -5578,15 +5602,12 @@ void Sizer::runHoldOnly() {
     legalizePlacement();
     // Rebuild parasitics on the legalized geometry before a second hold pass.
     refreshOpenStaParasitics(true);
-    _ckt->_ord_design->evalTclString("report_worst_slack -min -digits 3");
-    _ckt->_ord_design->evalTclString("report_tns -digits 3");
+    report_slacks();
     _ckt->_ord_design->evalTclString(
         "repair_timing -hold -hold_margin " + to_string(hold_margin) +
         " -skip_pin_swap -verbose");
-    _ckt->_ord_design->evalTclString("report_worst_slack -min -digits 3");
-    _ckt->_ord_design->evalTclString("report_tns -digits 3");
     // guard: the second hold pass must not have broken setup
-    _ckt->_ord_design->evalTclString("report_worst_slack -max -digits 3");
+    report_slacks();
     {
         const int connected_special_pins
             = ecc::connectMissingWildcardSpecialNetPins(
@@ -5600,9 +5621,7 @@ void Sizer::runHoldOnly() {
     // the exported geometry legal once more before the final RC refresh.
     legalizePlacement();
     refreshOpenStaParasitics(true);
-    _ckt->_ord_design->evalTclString("report_worst_slack -min -digits 3");
-    _ckt->_ord_design->evalTclString("report_tns -digits 3");
-    _ckt->_ord_design->evalTclString("report_worst_slack -max -digits 3");
+    report_slacks();
     if(resultDefFile == "") {
         resultDefFile = benchname + ".size.def";
     }
@@ -5757,10 +5776,6 @@ void Sizer::runOrdTO() {
     // _ckt->_ord_design->evalTclString("set_max_fanout 32 [current_design]");
     _ckt->_ord_design->evalTclString(
         "repair_design -slew_margin 10 -cap_margin 10 -verbose");
-    // Repair hold in the setup corner before setup optimization consumes slack.
-    _ckt->_ord_design->evalTclString(
-        "repair_timing -hold -hold_margin " + to_string(hold_margin) +
-        " -skip_pin_swap -verbose");
     _ckt->_ord_design->evalTclString("repair_timing -setup -setup_margin " +
                                      to_string(setup_margin) +
                                      " -skip_pin_swap -verbose");
@@ -9412,7 +9427,7 @@ void Sizer::readEnvFile(string envFileStr) {
             libLibs.push_back(opt.value);
         else if(opt.key == "-envlib" && opt.has_value)
             envlibLibs.push_back(opt.value);
-        else if(opt.key == "-minlib" && opt.has_value)
+        else if((opt.key == "-minlib" || opt.key == "-hold_lib") && opt.has_value)
             libMinLibs.push_back(opt.value);
         else if(opt.key == "-suffix" && opt.has_value) {
             tmp_str = opt.value;

@@ -2093,9 +2093,34 @@ void Circuit::init_opensta() {
     // std::cout << std::string(evalTclString(setrc_cmd)) << std::endl;
 #else
     _ord_tech = new ord::Tech();
-    for(auto lib_file : _sizer->libLibs) {
-        string lib_file_name = libPath + "/" + lib_file;
-        _ord_tech->readLiberty(lib_file_name);
+    const bool dual_corner = !_sizer->libMinLibs.empty();
+    if(dual_corner) {
+        sta::dbSta* ord_sta = _ord_tech->getSta();
+        ord_sta->makeScenes({"typ", "min"});
+        sta::Scene* typ_scene = ord_sta->findScene("typ");
+        sta::Scene* min_scene = ord_sta->findScene("min");
+        ord_sta->setCmdScene(typ_scene);
+        for(const auto& lib_file : _sizer->libLibs) {
+            string lib_file_name =
+                libPath.empty() ? lib_file : (libPath + "/" + lib_file);
+            ord_sta->readLiberty(
+                lib_file_name.c_str(), typ_scene, sta::MinMaxAll::all(), true);
+        }
+        for(const auto& min_lib_file : _sizer->libMinLibs) {
+            string lib_file_name =
+                libPath.empty() ? min_lib_file : (libPath + "/" + min_lib_file);
+            ord_sta->readLiberty(
+                lib_file_name.c_str(), min_scene, sta::MinMaxAll::all(), true);
+        }
+        std::cout << "Initialized dual-corner OpenSTA scenes: typ ("
+                  << _sizer->libLibs.size() << " libs) + min ("
+                  << _sizer->libMinLibs.size() << " libs)\n";
+    }
+    else {
+        for(auto lib_file : _sizer->libLibs) {
+            string lib_file_name = libPath + "/" + lib_file;
+            _ord_tech->readLiberty(lib_file_name);
+        }
     }
     if(_sizer->lefPath != "") {
         for(auto lef_file :
@@ -2119,6 +2144,59 @@ void Circuit::init_opensta() {
             _ord_tech->readLef(lef_file);
         }
         _ord_design = new ord::Design(_ord_tech);
+    }
+    struct PristineLefLayerRC {
+        std::optional<ecc::LefLayerRC> routing_rc;
+        double cut_res = 0.0;
+    };
+    std::map<std::string, PristineLefLayerRC> pristine_lef_rc;
+    if(auto* tech_pre = _ord_tech->getDB()->getTech()) {
+        const double dbu_per_um = tech_pre->getDbUnitsPerMicron();
+        for(auto* layer : tech_pre->getLayers()) {
+            const bool routing = layer->getType() == odb::dbTechLayerType::ROUTING;
+            const bool cut = layer->getType() == odb::dbTechLayerType::CUT;
+            if(!routing && !cut) {
+                continue;
+            }
+            PristineLefLayerRC entry;
+            if(routing && dbu_per_um > 0.0) {
+                entry.routing_rc = ecc::lefLayerRC(
+                    layer->getWidth() / dbu_per_um,
+                    layer->getResistance(),
+                    layer->getCapacitance(),
+                    layer->getEdgeCapacitance());
+            }
+            else if(cut) {
+                if(layer->getResistance() > 0.0) {
+                    entry.cut_res = layer->getResistance();
+                }
+                else {
+                    std::optional<double> lef_via_res;
+                    bool conflicting = false;
+                    for(auto* via : tech_pre->getVias()) {
+                        auto* bottom = via->getBottomLayer();
+                        if(!via->isDefault() || !bottom ||
+                           bottom->getUpperLayer() != layer ||
+                           via->getTopLayer() != layer->getUpperLayer() ||
+                           via->getResistance() <= 0.0) {
+                            continue;
+                        }
+                        const double res = via->getResistance();
+                        if(lef_via_res &&
+                           std::abs(*lef_via_res - res) >
+                               1e-9 * std::max(1.0, *lef_via_res)) {
+                            conflicting = true;
+                            break;
+                        }
+                        lef_via_res = res;
+                    }
+                    if(!conflicting && lef_via_res) {
+                        entry.cut_res = *lef_via_res;
+                    }
+                }
+            }
+            pristine_lef_rc[layer->getName()] = entry;
+        }
     }
     // _ord_design->readVerilog(_sizer->verilogFile);
     // _ord_design->link(_sizer->);
@@ -2166,20 +2244,23 @@ void Circuit::init_opensta() {
                       << (_sizer->idealClockMode ? "ideal" : "propagated")
                       << '\n';
         }
-        if(_sizer->use_gr_rc || (!_sizer->noSPEF && !_sizer->spefFile.empty())) {
+        if(dual_corner || _sizer->use_gr_rc ||
+           (!_sizer->noSPEF && !_sizer->spefFile.empty())) {
             auto* tech = _ord_tech->getDB()->getTech();
             auto* estimate_parasitics =
                 ord::OpenRoad::openRoad()->getEstimateParasitics();
-            const double dbu_per_micron = tech->getDbUnitsPerMicron();
             auto* min_layer = tech->findLayer(_sizer->min_route_layer.c_str());
             auto* max_layer = tech->findLayer(_sizer->max_route_layer.c_str());
-            if(!min_layer || !max_layer ||
-               min_layer->getRoutingLevel() == 0 ||
-               max_layer->getRoutingLevel() < min_layer->getRoutingLevel()) {
-                std::cerr << "Error: invalid GR routing-layer range: "
-                          << _sizer->min_route_layer << ".."
-                          << _sizer->max_route_layer << '\n';
-                exit(1);
+            if(_sizer->use_gr_rc ||
+               (!_sizer->noSPEF && !_sizer->spefFile.empty())) {
+                if(!min_layer || !max_layer ||
+                   min_layer->getRoutingLevel() == 0 ||
+                   max_layer->getRoutingLevel() < min_layer->getRoutingLevel()) {
+                    std::cerr << "Error: invalid GR routing-layer range: "
+                              << _sizer->min_route_layer << ".."
+                              << _sizer->max_route_layer << '\n';
+                    exit(1);
+                }
             }
 
             int initialized_routing_layers = 0;
@@ -2191,44 +2272,30 @@ void Circuit::init_opensta() {
                     continue;
                 }
 
-                std::optional<ecc::LefLayerRC> lef_rc;
-                if(routing && dbu_per_micron > 0.0) {
-                    lef_rc = ecc::lefLayerRC(
-                        layer->getWidth() / dbu_per_micron,
-                        layer->getResistance(),
-                        layer->getCapacitance(),
-                        layer->getEdgeCapacitance());
-                }
-                std::optional<double> lef_via_resistance;
-                bool conflicting_vias = false;
-                if(cut && layer->getResistance() <= 0.0) {
-                    for(auto* via : tech->getVias()) {
-                        auto* bottom = via->getBottomLayer();
-                        if(!via->isDefault() || !bottom ||
-                           bottom->getUpperLayer() != layer ||
-                           via->getTopLayer() != layer->getUpperLayer() ||
-                           via->getResistance() <= 0.0) {
-                            continue;
-                        }
-                        const double resistance = via->getResistance();
-                        if(lef_via_resistance &&
-                           std::abs(*lef_via_resistance - resistance) >
-                               1e-9 * std::max(1.0, *lef_via_resistance)) {
-                            conflicting_vias = true;
-                            break;
-                        }
-                        lef_via_resistance = resistance;
-                    }
-                }
+                const auto pris_it = pristine_lef_rc.find(layer->getName());
+                const std::optional<ecc::LefLayerRC> lef_rc =
+                    (pris_it != pristine_lef_rc.end())
+                        ? pris_it->second.routing_rc
+                        : std::nullopt;
+                const double lef_cut_resistance =
+                    (pris_it != pristine_lef_rc.end())
+                        ? pris_it->second.cut_res
+                        : 0.0;
+
                 for(auto* scene : _sta->scenes()) {
+                    const bool force_lef_for_typ =
+                        dual_corner && std::string(scene->name()) == "typ";
                     double resistance = 0.0;
                     double capacitance = 0.0;
-                    estimate_parasitics->layerRC(
-                        layer, scene, resistance, capacitance);
+                    if(!force_lef_for_typ) {
+                        estimate_parasitics->layerRC(
+                            layer, scene, resistance, capacitance);
+                    }
                     if(routing && lef_rc) {
                         const auto filled = ecc::fillMissingLayerRC(
                             {resistance, capacitance}, *lef_rc);
-                        if(filled.resistance_per_meter != resistance ||
+                        if(force_lef_for_typ ||
+                           filled.resistance_per_meter != resistance ||
                            filled.capacitance_per_meter != capacitance) {
                             estimate_parasitics->setLayerRC(
                                 layer, scene, filled.resistance_per_meter,
@@ -2236,12 +2303,7 @@ void Circuit::init_opensta() {
                             ++initialized_routing_layers;
                         }
                     }
-                    else if(cut && resistance == 0.0) {
-                        const double lef_cut_resistance =
-                            layer->getResistance() > 0.0
-                                ? layer->getResistance()
-                                : (!conflicting_vias && lef_via_resistance
-                                       ? *lef_via_resistance : 0.0);
+                    else if(cut && (force_lef_for_typ || resistance == 0.0)) {
                         if(lef_cut_resistance > 0.0) {
                             estimate_parasitics->setLayerRC(
                                 layer, scene, lef_cut_resistance, capacitance);
@@ -2249,35 +2311,38 @@ void Circuit::init_opensta() {
                         }
                     }
 
-                    if(cut) {
-                        estimate_parasitics->layerRC(
-                            layer, scene, resistance, capacitance);
-                        if(resistance <= 0.0) {
-                            std::cerr << "Warning: cut layer " << layer->getName()
-                                      << " has no layer resistance in corner "
-                                      << scene->name() << "; no unambiguous "
-                                      << "default LEF via RC; configure "
-                                      << "-setRCFile if needed\n";
+                    if(_sizer->use_gr_rc ||
+                       (!_sizer->noSPEF && !_sizer->spefFile.empty())) {
+                        if(cut) {
+                            estimate_parasitics->layerRC(
+                                layer, scene, resistance, capacitance);
+                            if(resistance <= 0.0) {
+                                std::cerr << "Warning: cut layer " << layer->getName()
+                                          << " has no layer resistance in corner "
+                                          << scene->name() << "; no unambiguous "
+                                          << "default LEF via RC; configure "
+                                          << "-setRCFile if needed\n";
+                            }
                         }
-                    }
-                    if(routing &&
-                       layer->getRoutingLevel() >= min_layer->getRoutingLevel() &&
-                       layer->getRoutingLevel() <= max_layer->getRoutingLevel()) {
-                        estimate_parasitics->layerRC(
-                            layer, scene, resistance, capacitance);
-                        if(!std::isfinite(resistance) ||
-                           !std::isfinite(capacitance) ||
-                           resistance <= 0.0 || capacitance <= 0.0) {
-                            std::cerr << "Error: GR layer " << layer->getName()
-                                      << " has missing RC in corner "
-                                      << scene->name() << "; check tech LEF or "
-                                      << "-setRCFile\n";
-                            exit(1);
+                        if(routing && min_layer && max_layer &&
+                           layer->getRoutingLevel() >= min_layer->getRoutingLevel() &&
+                           layer->getRoutingLevel() <= max_layer->getRoutingLevel()) {
+                            estimate_parasitics->layerRC(
+                                layer, scene, resistance, capacitance);
+                            if(!std::isfinite(resistance) ||
+                               !std::isfinite(capacitance) ||
+                               resistance <= 0.0 || capacitance <= 0.0) {
+                                std::cerr << "Error: GR layer " << layer->getName()
+                                          << " has missing RC in corner "
+                                          << scene->name() << "; check tech LEF or "
+                                          << "-setRCFile\n";
+                                exit(1);
+                            }
+                            std::cout << "GR layer RC " << layer->getName()
+                                      << " corner=" << scene->name()
+                                      << " R=" << resistance << " ohm/m C="
+                                      << capacitance << " F/m\n";
                         }
-                        std::cout << "GR layer RC " << layer->getName()
-                                  << " corner=" << scene->name()
-                                  << " R=" << resistance << " ohm/m C="
-                                  << capacitance << " F/m\n";
                     }
                 }
             }
@@ -2285,29 +2350,65 @@ void Circuit::init_opensta() {
                       << " routing and " << initialized_cut_layers
                       << " cut layer/corner RC entries from tech LEF.\n";
         }
-        _ord_design->evalTclString("set_wire_rc -signal -layer " +
-                                   _sizer->min_route_layer);
-        _ord_design->evalTclString("set_wire_rc -clock -layer " +
-                                   _sizer->min_route_layer);
-        if(_sizer->hasPlacementWireRCOverride() && !_sizer->use_gr_rc) {
-            // The ECC config stores physical CX55 values (ohm/um and pF/um).
-            // This Liberty uses 1kohm resistance and 1pf capacitance UI units;
-            // set_wire_rc performs the distance conversion after these values
-            // are converted to the Liberty command units.
-            std::ostringstream wire_rc_stream;
-            wire_rc_stream << std::setprecision(12)
-                           << " -resistance "
-                           << _sizer->placementWireResistance() / 1000.0
-                           << " -capacitance "
-                           << _sizer->placementWireCapacitance();
-            const std::string wire_rc = wire_rc_stream.str();
-            _ord_design->evalTclString("set_wire_rc -signal" + wire_rc);
-            _ord_design->evalTclString("set_wire_rc -clock" + wire_rc);
-            std::cout << "placement_wire_rc override resistance="
-                      << _sizer->placementWireResistance() << " ohm/um "
-                      << "capacitance=" << _sizer->placementWireCapacitance()
-                      << " pF/um source=" << _sizer->placementWireRCCorner()
-                      << std::endl;
+        if(dual_corner) {
+            _ord_design->evalTclString("set_wire_rc -signal -layer " +
+                                       _sizer->min_route_layer + " -corner typ");
+            _ord_design->evalTclString("set_wire_rc -clock -layer " +
+                                       _sizer->min_route_layer + " -corner typ");
+            if(_sizer->hasPlacementWireRCOverride() && !_sizer->use_gr_rc) {
+                std::ostringstream wire_rc_stream;
+                wire_rc_stream << std::setprecision(12)
+                               << " -corner min"
+                               << " -resistance "
+                               << _sizer->placementWireResistance() / 1000.0
+                               << " -capacitance "
+                               << _sizer->placementWireCapacitance();
+                const std::string wire_rc = wire_rc_stream.str();
+                _ord_design->evalTclString("set_wire_rc -signal" + wire_rc);
+                _ord_design->evalTclString("set_wire_rc -clock" + wire_rc);
+                std::cout << "placement_wire_rc override corner=min resistance="
+                          << _sizer->placementWireResistance() << " ohm/um "
+                          << "capacitance=" << _sizer->placementWireCapacitance()
+                          << " pF/um source=" << _sizer->placementWireRCCorner()
+                          << std::endl;
+            }
+            else {
+                _ord_design->evalTclString("set_wire_rc -signal -layer " +
+                                           _sizer->min_route_layer + " -corner min");
+                _ord_design->evalTclString("set_wire_rc -clock -layer " +
+                                           _sizer->min_route_layer + " -corner min");
+            }
+            _ord_design->evalTclString(
+                "foreach sc [sta::scenes] { "
+                "puts [format {wire_rc corner=%s R=%g ohm/m C=%g F/m} "
+                "[$sc name] [est::wire_signal_resistance $sc] "
+                "[est::wire_signal_capacitance $sc]] }");
+        }
+        else {
+            _ord_design->evalTclString("set_wire_rc -signal -layer " +
+                                       _sizer->min_route_layer);
+            _ord_design->evalTclString("set_wire_rc -clock -layer " +
+                                       _sizer->min_route_layer);
+            if(_sizer->hasPlacementWireRCOverride() && !_sizer->use_gr_rc) {
+                // The ECC config stores physical CX55 values (ohm/um and pF/um).
+                // This Liberty uses 1kohm resistance and 1pf capacitance UI units;
+                // set_wire_rc performs the distance conversion after these values
+                // are converted to the Liberty command units.
+                std::ostringstream wire_rc_stream;
+                wire_rc_stream << std::setprecision(12)
+                               << " -resistance "
+                               << _sizer->placementWireResistance() / 1000.0
+                               << " -capacitance "
+                               << _sizer->placementWireCapacitance();
+                const std::string wire_rc = wire_rc_stream.str();
+                _ord_design->evalTclString("set_wire_rc -signal" + wire_rc);
+                _ord_design->evalTclString("set_wire_rc -clock" + wire_rc);
+                std::cout << "placement_wire_rc override resistance="
+                          << _sizer->placementWireResistance() << " ohm/um "
+                          << "capacitance=" << _sizer->placementWireCapacitance()
+                          << " pF/um source=" << _sizer->placementWireRCCorner()
+                          << std::endl;
+            }
         }
         if(!_sizer->noSPEF && _sizer->spefFile != "") {
             _ord_design->evalTclString("read_spef " + _sizer->spefFile);
