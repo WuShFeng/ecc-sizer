@@ -463,6 +463,25 @@ Scenario make_subsite_offgrid_obstacle() {
     return sc;
 }
 
+// Cells clustered toward the right half of a 75%-full row: single-sided
+// Greedy+Abacus uses left-side whitespace to preserve 100% 1-site padding
+// instead of overflowing core_xh via a rightward-only post-hoc sweep.
+Scenario make_right_biased_row_padding() {
+    Scenario sc;
+    sc.name = "right-biased row preserves padding via bidirectional abacus";
+    sc.segs = full_rows(1, 2000, 2000, 40);  // [2000, 10000], 40 sites
+    // 6 cells of 5 sites (30 sites raw + 5 inter-cell gaps = 35 <= 40 sites),
+    // placed starting at x=4000 so a rightward-only sweep from 4000 would need
+    // 4000 + 35*200 = 11000 > 10000 and degrade to zero padding.
+    for(int i = 0; i < 6; ++i) {
+        sc.nodes.push_back({4000.0 + i * 900.0, 2000.0, 1000.0, SITE_H, false});
+    }
+    sc.num_movable = 6;
+    sc.padding = 1.0;
+    sc.require_padding = true;
+    return sc;
+}
+
 void run_expect_identity(const Scenario& sc) {
     printf("scenario: %s\n", sc.name.c_str());
     std::vector<LegalizeNode> nodes = sc.nodes;
@@ -523,6 +542,7 @@ int main() {
     run(make_welltap_wide_buffer_pack());
     run_expect_fallback(make_subrow_infeasible_wide_cell());
     run(make_subsite_offgrid_obstacle());
+    run(make_right_biased_row_padding());
     if(failures == 0) {
         printf("ALL LEGALIZE TESTS PASSED\n");
         return 0;

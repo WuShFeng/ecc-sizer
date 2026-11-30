@@ -325,118 +325,151 @@ int dpLegalizeCore(const std::vector<LegalizeRowSeg>& segs, int site_w,
                    kPaddingComplianceDenominator);
     }
 
-    std::vector<double> sx, sy, px, py, wts;
-    auto push_node = [&](const LegalizeNode& nd) {
-        double cx = clamp_node_x(nd);
-        double cy = clamp_node_y(nd);
-        sx.push_back(nd.w);
-        sy.push_back(nd.h);
-        px.push_back(cx);
-        py.push_back(cy);
-        wts.push_back(1.0);
-    };
-    for(int i = 0; i < num_movable; ++i) {
-        push_node(nodes[i]);
-    }
-    for(int r = 0; r < num_rows; ++r) {
-        for(const Interval& obstacle : row_obstacles[r]) {
-            sx.push_back(obstacle.second - obstacle.first);
-            sy.push_back(site_h);
-            px.push_back(obstacle.first);
-            py.push_back(base_y + r * site_h);
-            wts.push_back(1.0);
-        }
-    }
-    const int num_nodes = (int)sx.size();
     if(num_movable == 0) {
         return 0;
     }
 
-    std::vector<double> x(px), y(py);
-    DreamPlace::LegalizationDB<double> db;
-    memset(&db, 0, sizeof(db));
-    db.init_x = px.data();
-    db.init_y = py.data();
-    db.node_size_x = sx.data();
-    db.node_size_y = sy.data();
-    db.node_weights = wts.data();
-    db.x = x.data();
-    db.y = y.data();
-    db.xl = base_x;
-    db.yl = base_y;
-    db.xh = core_xh;
-    db.yh = core_yh;
-    db.site_width = site_w;
-    db.row_height = site_h;
-    db.bin_size_x = db.xh - db.xl;
-    db.bin_size_y = site_h;
-    db.num_bins_x = 1;
-    db.num_bins_y = num_rows;
-    db.num_sites_x = max_right / site_w;
-    db.num_sites_y = num_rows;
-    db.num_nodes = num_nodes;
-    db.num_movable_nodes = num_movable;
-    db.num_regions = 0;
-
-    const int unplaced = DreamPlace::greedyLegalizationCPU(
-        db, px.data(), py.data(), sx.data(), sy.data(), x.data(), y.data(),
-        db.xl, db.yl, db.xh, db.yh, db.site_width, db.row_height,
-        db.num_bins_x, db.num_bins_y, num_nodes, num_movable);
-    if(unplaced > 0) {
-        printf("dp-legalize: greedy left %d unplaced cells, inapplicable\n",
-               unplaced);
-        return -1;
+    std::vector<std::vector<Interval>> row_subrows(num_rows);
+    for(int r = 0; r < num_rows; ++r) {
+        double cursor = double(base_x);
+        for(const Interval& obstacle : row_obstacles[r]) {
+            if(obstacle.first > cursor) {
+                row_subrows[r].push_back({cursor, obstacle.first});
+            }
+            cursor = std::max(cursor, obstacle.second);
+        }
+        if(core_xh > cursor) {
+            row_subrows[r].push_back({cursor, core_xh});
+        }
     }
 
-    // Guard: abacus cannot move cells across fixed obstacles or between rows.
-    // Partition each row into usable subrows (the complement of row_obstacles),
-    // verify every movable cell lands inside a subrow without exceeding that
-    // subrow's capacity, and pack cells within each subrow in init_x center
-    // order so width-first greedy fallback never introduces artificial cell
-    // crossings before abacus.
-    {
-        std::vector<std::vector<Interval>> row_subrows(num_rows);
-        for(int r = 0; r < num_rows; ++r) {
-            double cursor = double(base_x);
-            for(const Interval& obstacle : row_obstacles[r]) {
-                if(obstacle.first > cursor) {
-                    row_subrows[r].push_back({cursor, obstacle.first});
-                }
-                cursor = std::max(cursor, obstacle.second);
+    const int max_pad_sites =
+        padding_sites > 0.0
+            ? std::max(0, (int)std::floor(padding_sites + 1e-9))
+            : 0;
+
+    auto aligned_width = [&](double w) {
+        return std::ceil((w - 1e-9) / site_w) * site_w;
+    };
+
+    // Solve Greedy + Abacus with single-sided right-hand cell padding
+    // (sx[i] = w[i] + pad) directly inside the operators so row balancing and
+    // quadratic in-row Abacus shift cells both left and right instead of
+    // overflowing core_xh via a post-hoc rightward sweep.
+    auto try_solve_with_padding = [&](int req_pad_sites,
+                                      std::vector<double>& sol_x,
+                                      std::vector<double>& sol_y,
+                                      int& degraded_subrows) -> bool {
+        degraded_subrows = 0;
+        const double req_pad_dbu = double(req_pad_sites) * site_w;
+        std::vector<double> sx, sy, px, py, wts;
+        sx.reserve(nodes.size());
+        sy.reserve(nodes.size());
+        px.reserve(nodes.size());
+        py.reserve(nodes.size());
+        wts.reserve(nodes.size());
+
+        for(int i = 0; i < num_movable; ++i) {
+            const LegalizeNode& nd = nodes[i];
+            const double eff_w = nd.w + req_pad_dbu;
+            if(eff_w > core_xh - double(base_x) + 1e-9) {
+                return false;
             }
-            if(core_xh > cursor) {
-                row_subrows[r].push_back({cursor, core_xh});
+            const double cx =
+                std::max(double(base_x), std::min(nd.x, core_xh - eff_w));
+            const double cy = clamp_node_y(nd);
+            sx.push_back(eff_w);
+            sy.push_back(nd.h);
+            px.push_back(cx);
+            py.push_back(cy);
+            wts.push_back(1.0);
+        }
+        for(int r = 0; r < num_rows; ++r) {
+            for(const Interval& obstacle : row_obstacles[r]) {
+                sx.push_back(obstacle.second - obstacle.first);
+                sy.push_back(site_h);
+                px.push_back(obstacle.first);
+                py.push_back(base_y + r * site_h);
+                wts.push_back(1.0);
             }
         }
+        const int num_nodes = (int)sx.size();
+        sol_x = px;
+        sol_y = py;
 
+        DreamPlace::LegalizationDB<double> db;
+        memset(&db, 0, sizeof(db));
+        db.init_x = px.data();
+        db.init_y = py.data();
+        db.node_size_x = sx.data();
+        db.node_size_y = sy.data();
+        db.node_weights = wts.data();
+        db.x = sol_x.data();
+        db.y = sol_y.data();
+        db.xl = base_x;
+        db.yl = base_y;
+        db.xh = core_xh;
+        db.yh = core_yh;
+        db.site_width = site_w;
+        db.row_height = site_h;
+        db.bin_size_x = db.xh - db.xl;
+        db.bin_size_y = site_h;
+        db.num_bins_x = 1;
+        db.num_bins_y = num_rows;
+        db.num_sites_x = max_right / site_w;
+        db.num_sites_y = num_rows;
+        db.num_nodes = num_nodes;
+        db.num_movable_nodes = num_movable;
+        db.num_regions = 0;
+
+        const int unplaced = DreamPlace::greedyLegalizationCPU(
+            db, px.data(), py.data(), sx.data(), sy.data(), sol_x.data(),
+            sol_y.data(), db.xl, db.yl, db.xh, db.yh, db.site_width,
+            db.row_height, db.num_bins_x, db.num_bins_y, num_nodes,
+            num_movable);
+        if(unplaced > 0) {
+            if(req_pad_sites == 0) {
+                printf("dp-legalize: greedy left %d unplaced cells, "
+                       "inapplicable\n",
+                       unplaced);
+            }
+            return false;
+        }
+
+        // Partition each row into usable subrows, sort cells by target center,
+        // and adapt per-subrow padding so every subrow stays within capacity
+        // before calling Abacus.
         std::vector<std::vector<std::vector<int>>> subrow_cells(num_rows);
         for(int r = 0; r < num_rows; ++r) {
             subrow_cells[r].resize(row_subrows[r].size());
         }
-
         for(int i = 0; i < num_movable; ++i) {
-            const int r = (int)llround((y[i] - base_y) / site_h);
+            const int r = (int)llround((sol_y[i] - base_y) / site_h);
             if(r < 0 || r >= num_rows ||
-               std::fabs(y[i] - (base_y + r * site_h)) > 1e-6) {
-                printf("dp-legalize: cell %d off row grid at y=%.1f, "
-                       "inapplicable\n",
-                       i, y[i]);
-                return -1;
+               std::fabs(sol_y[i] - (base_y + r * site_h)) > 1e-6) {
+                if(req_pad_sites == 0) {
+                    printf("dp-legalize: cell %d off row grid at y=%.1f, "
+                           "inapplicable\n",
+                           i, sol_y[i]);
+                }
+                return false;
             }
             const auto& subs = row_subrows[r];
             int matched_sub = -1;
             for(size_t s = 0; s < subs.size(); ++s) {
-                if(x[i] >= subs[s].first - 1e-6 &&
-                   x[i] + sx[i] <= subs[s].second + 1e-6) {
+                if(sol_x[i] >= subs[s].first - 1e-6 &&
+                   sol_x[i] + nodes[i].w <= subs[s].second + 1e-6) {
                     matched_sub = (int)s;
                     break;
                 }
             }
             if(matched_sub < 0) {
-                printf("dp-legalize: cell %d [%.0f,%.0f] outside usable "
-                       "subrows on row %d, inapplicable\n",
-                       i, x[i], x[i] + sx[i], r);
-                return -1;
+                if(req_pad_sites == 0) {
+                    printf("dp-legalize: cell %d [%.0f,%.0f] outside usable "
+                           "subrows on row %d, inapplicable\n",
+                           i, sol_x[i], sol_x[i] + nodes[i].w, r);
+                }
+                return false;
             }
             subrow_cells[r][matched_sub].push_back(i);
         }
@@ -448,112 +481,91 @@ int dpLegalizeCore(const std::vector<LegalizeRowSeg>& segs, int site_w,
                 if(cids.empty()) {
                     continue;
                 }
-                double sub_mov_w = 0.0;
-                for(int ci : cids) {
-                    const double aligned_w =
-                        std::ceil((sx[ci] - 1e-9) / site_w) * site_w;
-                    sub_mov_w += aligned_w;
-                }
-                const double sub_cap = subs[s].second - subs[s].first;
-                if(sub_mov_w > sub_cap + 1e-6) {
-                    printf("dp-legalize: row %d subrow [%.0f,%.0f] overfull "
-                           "(mov %.0f > cap %.0f), inapplicable\n",
-                           r, subs[s].first, subs[s].second, sub_mov_w,
-                           sub_cap);
-                    return -1;
-                }
                 std::sort(cids.begin(), cids.end(), [&](int lhs, int rhs) {
-                    const double cl = px[lhs] + 0.5 * sx[lhs];
-                    const double cr = px[rhs] + 0.5 * sx[rhs];
+                    const double cl = nodes[lhs].x + 0.5 * nodes[lhs].w;
+                    const double cr = nodes[rhs].x + 0.5 * nodes[rhs].w;
                     return cl < cr || (cl == cr && lhs < rhs);
                 });
-                double cursor = subs[s].first;
+                double raw_w = 0.0;
                 for(int ci : cids) {
-                    x[ci] = cursor;
-                    cursor += std::ceil((sx[ci] - 1e-9) / site_w) * site_w;
+                    raw_w += aligned_width(nodes[ci].w);
                 }
-            }
-        }
-    }
-
-    DreamPlace::abacusLegalizationCPU(
-        px.data(), py.data(), sx.data(), sy.data(), wts.data(), x.data(),
-        y.data(), db.xl, db.yl, db.xh, db.yh, db.site_width, db.row_height,
-        db.num_bins_x, db.num_bins_y, num_nodes, num_movable);
-
-
-    const std::vector<double> opx = x;
-    // Post-hoc placement padding: per row, shift cells right to open
-    // dp_padding-site gaps (fixed insts are obstacles). Rows that cannot
-    // fit degrade to gap 0, keeping the ops' feasible positions.
-    if(pad_dbu > 0) {
-        std::vector<std::vector<int>> row_cells(num_rows);
-        std::vector<std::vector<std::pair<double, double>>> fxd(num_rows);
-        for(int i = 0; i < num_movable; ++i) {
-            int rid = std::max(
-                0, std::min(num_rows - 1,
-                            (int)llround((y[i] - base_y) / site_h)));
-            row_cells[rid].push_back(i);
-        }
-        for(int j = num_movable; j < num_nodes; ++j) {
-            // Multi-row-height fixed insts (macros) block every row their
-            // footprint covers, not just the origin row.
-            int rid_lo = (int)floor((py[j] - base_y) / site_h);
-            int rid_hi = (int)floor((py[j] + sy[j] - 1 - base_y) / site_h);
-            rid_lo = std::max(0, std::min(num_rows - 1, rid_lo));
-            rid_hi = std::max(0, std::min(num_rows - 1, rid_hi));
-            for(int rid = rid_lo; rid <= rid_hi; ++rid) {
-                fxd[rid].push_back({px[j], px[j] + sx[j]});
-            }
-        }
-        int degraded_rows = 0;
-        for(int r = 0; r < num_rows; ++r) {
-            auto& cids = row_cells[r];
-            auto& fiv = fxd[r];
-            if(cids.empty()) {
-                continue;
-            }
-            std::sort(cids.begin(), cids.end(),
-                      [&](int a, int b) { return x[a] < x[b]; });
-            std::sort(fiv.begin(), fiv.end());
-            for(int attempt = 0; attempt < 2; ++attempt) {
-                const double gap = attempt == 0 ? pad_dbu : 0.0;
-                double prev_end = base_x;
-                size_t fi = 0;
-                bool overflow = false;
-                for(int ci : cids) {
-                    const double w = sx[ci];
-                    double cx = std::max(attempt == 0 ? x[ci] : opx[ci],
-                                         prev_end);
-                    while(fi < fiv.size() && fiv[fi].second <= cx) {
-                        ++fi;
+                const double sub_cap = subs[s].second - subs[s].first;
+                if(raw_w > sub_cap + 1e-6) {
+                    if(req_pad_sites == 0) {
+                        printf("dp-legalize: row %d subrow [%.0f,%.0f] "
+                               "overfull (mov %.0f > cap %.0f), inapplicable\n",
+                               r, subs[s].first, subs[s].second, raw_w,
+                               sub_cap);
                     }
-                    while(fi < fiv.size() && cx + w > fiv[fi].first) {
-                        cx = fiv[fi].second;
-                        ++fi;
-                        while(fi < fiv.size() && fiv[fi].second <= cx) {
-                            ++fi;
-                        }
-                    }
-                    if(cx + w > core_xh + 1e-9) {
-                        overflow = true;
+                    return false;
+                }
+
+                // Choose the largest per-cell right-padding (up to
+                // max_pad_sites) that fits in this subrow; if dropping only the
+                // rightmost cell's trailing pad fits, preserve all inter-cell
+                // gaps in the subrow.
+                int sub_pad_sites = 0;
+                bool trim_last_pad = false;
+                for(int p = max_pad_sites; p >= 1; --p) {
+                    const double pad_w = double(p) * site_w;
+                    if(raw_w + double(cids.size()) * pad_w <= sub_cap + 1e-6) {
+                        sub_pad_sites = p;
+                        trim_last_pad = false;
                         break;
                     }
-                    x[ci] = cx;
-                    prev_end = cx + w + gap;
-                }
-                if(!overflow) {
-                    if(attempt > 0) {
-                        ++degraded_rows;
+                    if(raw_w + double(cids.size() - 1) * pad_w <=
+                       sub_cap + 1e-6) {
+                        sub_pad_sites = p;
+                        trim_last_pad = true;
+                        break;
                     }
-                    break;
+                }
+                if(max_pad_sites > 0 && sub_pad_sites < max_pad_sites &&
+                   cids.size() > 1) {
+                    ++degraded_subrows;
+                }
+
+                double cursor = subs[s].first;
+                for(size_t idx = 0; idx < cids.size(); ++idx) {
+                    const int ci = cids[idx];
+                    const bool is_last = (idx + 1 == cids.size());
+                    const double pad_i =
+                        (is_last && trim_last_pad)
+                            ? 0.0
+                            : double(sub_pad_sites) * site_w;
+                    sx[ci] = aligned_width(nodes[ci].w) + pad_i;
+                    px[ci] = std::max(subs[s].first,
+                                      std::min(nodes[ci].x,
+                                               subs[s].second - sx[ci]));
+                    sol_x[ci] = cursor;
+                    cursor += sx[ci];
                 }
             }
         }
-        if(degraded_rows > 0) {
-            printf("dp-legalize: %d rows degraded to zero padding\n",
-                   degraded_rows);
+
+        DreamPlace::abacusLegalizationCPU(
+            px.data(), py.data(), sx.data(), sy.data(), wts.data(),
+            sol_x.data(), sol_y.data(), db.xl, db.yl, db.xh, db.yh,
+            db.site_width, db.row_height, db.num_bins_x, db.num_bins_y,
+            num_nodes, num_movable);
+        return true;
+    };
+
+    std::vector<double> x, y;
+    int degraded_subrows = 0;
+    bool solved = false;
+    for(int try_pad = max_pad_sites; try_pad >= 0; --try_pad) {
+        if(try_solve_with_padding(try_pad, x, y, degraded_subrows)) {
+            solved = true;
+            break;
         }
+    }
+    if(!solved) {
+        return -1;
+    }
+    if(degraded_subrows > 0) {
+        printf("dp-legalize: %d subrows relaxed padding\n", degraded_subrows);
     }
 
 
