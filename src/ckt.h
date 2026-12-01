@@ -643,6 +643,11 @@ struct LibCellInfo {
     bool dontTouch : 1;     // is the sizer allowed to size this cell?
     bool dontUse : 1;       // is the sizer allowed to use this cell?
     bool hasQN : 1;         // has QN pin
+    bool isMacro : 1;       // Liberty is_macro_cell
+    bool isMemory : 1;      // Liberty is_memory or memory() group
+    bool isPad : 1;         // Liberty is_pad or pad_cell
+    bool isInterfaceTiming : 1;  // Liberty interface_timing
+    bool hasCoreMaster : 1;      // Physical LEF master exists and is CLASS CORE
     double le_fall;
     double le_rise;
     double Ron;
@@ -667,6 +672,11 @@ struct LibCellInfo {
           hasQN(false),
           dontTouch(false),
           dontUse(false),
+          isMacro(false),
+          isMemory(false),
+          isPad(false),
+          isInterfaceTiming(false),
+          hasCoreMaster(true),
           le_fall(0.0),
           le_rise(0.0),
           Ron(0.0),
@@ -689,15 +699,23 @@ struct LibCellInfo {
           isSequential(orig.isSequential),
           dontTouch(orig.dontTouch),
           dontUse(orig.dontUse),
+          isMacro(orig.isMacro),
+          isMemory(orig.isMemory),
+          isPad(orig.isPad),
+          isInterfaceTiming(orig.isInterfaceTiming),
+          hasCoreMaster(orig.hasCoreMaster),
           le_fall(orig.le_fall),
           le_rise(orig.le_rise),
           Ron(orig.Ron),
+          output(orig.output),
           lib_pin2id_map(orig.lib_pin2id_map),
           pins(orig.pins),
           timingArcs(orig.timingArcs),
           powerTables(orig.powerTables),
           libname(orig.libname) {
     }
+
+    LibCellInfo& operator=(const LibCellInfo&) = default;
 };
 
 // Table template information

@@ -226,7 +226,10 @@ A PDK ships one Liberty per threshold flavour, so a cell's source library
 identifies its threshold. A higher threshold leaks less and switches slower,
 so ordering those libraries by ascending mean cell leakage orders them
 slowest-first, which is the order the backend's group slots already use. The
-group count is the number of distinct libraries in the set.
+group count is the number of distinct standard-cell libraries in the set;
+non-standard cells (SRAM memories, hard macros, IO pads, interface-timing
+models, and cells without a `CORE` physical LEF master) are excluded so macro
+and pad libraries do not inflate the group count or skew leakage means.
 
 Pairing a cell with its counterparts at other thresholds uses the same
 evidence. Area names a drive strength, except where a PDK gives two drives of

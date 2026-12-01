@@ -101,3 +101,16 @@ VtGroups derive_vt_groups(
     groups.count = static_cast< int >(ordered.size());
     return groups;
 }
+
+VtGroups derive_vt_groups_from_cells(const std::vector< VtLibraryCell >& cells,
+                                     int max_groups) {
+    std::vector< std::pair< std::string, double > > observations;
+    observations.reserve(cells.size());
+    for(const auto& cell : cells) {
+        if(!cell.is_vt_candidate()) {
+            continue;
+        }
+        observations.emplace_back(cell.libname, cell.leakage);
+    }
+    return derive_vt_groups(observations, max_groups);
+}

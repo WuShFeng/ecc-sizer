@@ -108,6 +108,69 @@ void check_drive_keys_are_stable_for_equal_leakage()
   require(keys[0].rank == 0 && keys[1].rank == 1,
           "indistinguishable cells keep their input order");
 }
+
+// SRAM memories, hard macros, IO pads, interface-timing models, and non-CORE
+// LEF masters live in dedicated libraries that are not VT flavours; they must
+// neither exceed the 3-slot VT cap nor inflate single/dual-VT group counts.
+void check_non_standard_cells_are_excluded_from_vt_groups()
+{
+  const std::vector<VtLibraryCell> three_vt_plus_macros{
+      {"lib_hvt", 1.6, false, false, false, false, true},
+      {"lib_rvt", 2.8, false, false, false, false, true},
+      {"lib_lvt", 4.6, false, false, false, false, true},
+      {"sram_256x64", 50000.0, false, true, false, false, false},
+      {"pll_macro", 12000.0, true, false, false, false, false},
+      {"io_pads", 0.0, false, false, true, false, false},
+      {"etm_block", 0.0, false, false, false, true, false},
+      {"lef_block_only", 8000.0, false, false, false, false, false},
+  };
+  const VtGroups groups = derive_vt_groups_from_cells(three_vt_plus_macros, 3);
+  require(groups.count == 3,
+          "3-VT plus SRAM/macro/pad libraries still resolves to 3 VT groups");
+  require(groups.vt_of("lib_hvt") == 0, "HVT stays slowest");
+  require(groups.vt_of("lib_rvt") == 1, "RVT stays middle");
+  require(groups.vt_of("lib_lvt") == 2, "LVT stays fastest");
+  require(groups.vt_of("sram_256x64") == 0,
+          "excluded SRAM library falls back to slot 0");
+  require(groups.vt_of("io_pads") == 0,
+          "excluded IO library falls back to slot 0");
+
+  // Single-VT plus a positive-leakage SRAM and a zero-leakage IO library must
+  // stay single-VT rather than becoming 2-VT or failing zero-leakage checks.
+  const std::vector<VtLibraryCell> single_vt_plus_sram_and_io{
+      {"lib_rvt", 2.8, false, false, false, false, true},
+      {"sram_256x64", 50000.0, false, true, false, false, false},
+      {"io_pads", 0.0, false, false, true, false, false},
+  };
+  const VtGroups single_groups =
+      derive_vt_groups_from_cells(single_vt_plus_sram_and_io, 3);
+  require(single_groups.count == 1,
+          "single-VT plus SRAM/IO stays a single VT group");
+  require(single_groups.vt_of("lib_rvt") == 0, "RVT takes slot 0");
+
+  // A macro sharing a library name with standard cells must not skew that
+  // library's mean leakage and invert the threshold ordering.
+  const std::vector<VtLibraryCell> mixed_lib_macro{
+      {"lib_hvt", 1.6, false, false, false, false, true},
+      {"lib_hvt", 99999.0, true, false, false, false, false},
+      {"lib_lvt", 4.6, false, false, false, false, true},
+  };
+  const VtGroups mixed_groups =
+      derive_vt_groups_from_cells(mixed_lib_macro, 3);
+  require(mixed_groups.vt_of("lib_hvt") == 0 &&
+              mixed_groups.vt_of("lib_lvt") == 1,
+          "macro leakage does not distort standard-cell library ordering");
+
+  // Four genuine standard-cell libraries still fail as intended.
+  const std::vector<VtLibraryCell> four_std_libs{
+      {"ulvt", 8.0, false, false, false, false, true},
+      {"lvt", 4.6, false, false, false, false, true},
+      {"rvt", 2.8, false, false, false, false, true},
+      {"hvt", 1.6, false, false, false, false, true},
+  };
+  require(throws([&] { derive_vt_groups_from_cells(four_std_libs, 3); }),
+          "four standard-cell VT libraries still exceed a three-slot axis");
+}
 }  // namespace
 
 int main()
@@ -118,6 +181,7 @@ int main()
   check_unorderable_libraries_are_an_error();
   check_drive_keys_separate_equal_area_cells();
   check_drive_keys_are_stable_for_equal_leakage();
+  check_non_standard_cells_are_excluded_from_vt_groups();
   if (failures != 0) {
     std::cerr << failures << " check(s) failed" << std::endl;
     return 1;

@@ -1059,20 +1059,30 @@ void Circuit::assign_vt_groups() {
     // corners: the VT index is per cell but the table width is global.
     int resolved = 0;
     for(unsigned corner = 0; corner < _sizer->libs.size(); ++corner) {
-        std::vector< std::pair< std::string, double > > observations;
+        std::vector< VtLibraryCell > observations;
         observations.reserve(_sizer->libs[corner].size());
         for(const auto& name_cell : _sizer->libs[corner]) {
-            observations.emplace_back(name_cell.second.libname,
-                                      name_cell.second.leakagePower);
+            VtLibraryCell obs;
+            obs.libname = name_cell.second.libname;
+            obs.leakage = name_cell.second.leakagePower;
+            obs.is_macro = name_cell.second.isMacro;
+            obs.is_memory = name_cell.second.isMemory;
+            obs.is_pad = name_cell.second.isPad;
+            obs.is_interface_timing = name_cell.second.isInterfaceTiming;
+            obs.has_core_master = name_cell.second.hasCoreMaster;
+            observations.push_back(std::move(obs));
         }
         if(observations.empty()) {
             continue;
         }
 
-        const VtGroups groups = derive_vt_groups(observations, f + 1);
+        const VtGroups groups = derive_vt_groups_from_cells(observations, f + 1);
         for(auto& name_cell : _sizer->libs[corner]) {
             name_cell.second.c_vtype = static_cast< cell_vtypes >(
                 groups.vt_of(name_cell.second.libname));
+        }
+        if(groups.rank.empty()) {
+            continue;
         }
 
         if(resolved != 0 && resolved != groups.count) {

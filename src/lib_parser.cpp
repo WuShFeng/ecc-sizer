@@ -312,6 +312,10 @@ void Circuit::parse_cell(sta::LibertyLibrary* sta_lib,
     out_cell.isSequential = sta_cell->hasSequentials();
     out_cell.dontTouch = sta_cell->dontUse();
     out_cell.dontUse = isDontUse(out_cell.name);
+    out_cell.isMacro = sta_cell->isMacro();
+    out_cell.isMemory = sta_cell->isMemory();
+    out_cell.isPad = sta_cell->isPad();
+    out_cell.isInterfaceTiming = sta_cell->interfaceTiming();
 
     float def_slew;
     sta_lib->defaultMaxSlew(def_slew, exists);
@@ -395,7 +399,10 @@ void Circuit::parse_cell(sta::LibertyLibrary* sta_lib,
 
     // A timing cell with unmatched physical pins cannot be a sizing candidate.
     // For example, v2 BENC Liberty names M1/M2 while its LEF names MET1/MET2.
-    auto* master = _ord_tech->getDB()->findMaster(out_cell.name.c_str());
+    auto* master = (_ord_tech && _ord_tech->getDB())
+                       ? _ord_tech->getDB()->findMaster(out_cell.name.c_str())
+                       : nullptr;
+    out_cell.hasCoreMaster = master != nullptr && master->isCore();
     for(const auto& [id, pin] : out_cell.pins) {
         if(!master || (!master->findMTerm(pin.name.c_str()) &&
                        !master->findMTerm((pin.name + "[0]").c_str()))) {

@@ -52,11 +52,30 @@ struct FamilyCell {
     double leakage = 0.0;
 };
 
+// One loaded Liberty cell, as threshold-voltage library derivation sees it.
+// Non-standard cells (SRAM memories, hard macros, IO pads, interface-timing
+// models, or cells without a CORE physical master) ship in dedicated libraries
+// rather than threshold-voltage flavours and must not introduce VT groups.
+struct VtLibraryCell {
+    std::string libname;
+    double leakage = 0.0;
+    bool is_macro = false;
+    bool is_memory = false;
+    bool is_pad = false;
+    bool is_interface_timing = false;
+    bool has_core_master = true;
+
+    bool is_vt_candidate() const {
+        return !is_macro && !is_memory && !is_pad && !is_interface_timing &&
+               has_core_master;
+    }
+};
+
 // DriveKey per entry of *family*, positionally.
 std::vector< DriveKey > derive_drive_keys(
     const std::vector< FamilyCell >& family);
 
-// Build the grouping from one (library, leakage) observation per cell.
+// Build the grouping from one (library, leakage) observation per standard cell.
 //
 // *max_groups* caps the axis because cell_vtypes cannot represent more; a
 // Liberty set with more threshold libraries than that is an error rather than
@@ -65,3 +84,8 @@ std::vector< DriveKey > derive_drive_keys(
 VtGroups derive_vt_groups(
     const std::vector< std::pair< std::string, double > >& cell_library_leakage,
     int max_groups);
+
+// Filter loaded Liberty cells down to standard-cell VT candidates and derive
+// the threshold-voltage grouping from them.
+VtGroups derive_vt_groups_from_cells(const std::vector< VtLibraryCell >& cells,
+                                     int max_groups);
