@@ -1,0 +1,89 @@
+name: Build and publish release
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build, package, publish
+    runs-on: ubuntu-22.04
+    timeout-minutes: 350
+    env:
+      SCCACHE_GHA_ENABLED: "true"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Setup sccache
+        uses: mozilla-actions/sccache-action@v0.0.11
+
+      - name: Install build dependencies
+        run: bash .github/scripts/install-build-deps.sh
+
+      - name: Build Sizer
+        run: .github/scripts/build-sizer.sh
+
+      - name: Show sccache stats
+        if: always()
+        run: "${SCCACHE_PATH:-sccache} --show-stats"
+
+      - name: Package executable
+        run: |
+          mkdir -p dist
+          tar -C build/src -czf dist/ecc-sizer-linux-x64.tar.gz Sizer
+          ls -lh dist
+
+      - name: Check main has not moved
+        id: freshness
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          main_sha="$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/heads/main" --jq '.object.sha')"
+          if [[ "${main_sha}" != "${GITHUB_SHA}" ]]; then
+            echo "::notice title=Skipping rolling release::${GITHUB_SHA:0:7} is no longer the tip of main (${main_sha:0:7}); a newer run will publish the release."
+            echo "is_tip=false" >> "${GITHUB_OUTPUT}"
+          else
+            echo "is_tip=true" >> "${GITHUB_OUTPUT}"
+          fi
+
+      - name: Prepare release notes
+        if: steps.freshness.outputs.is_tip == 'true'
+        env:
+          COMMIT_URL: ${{ github.server_url }}/${{ github.repository }}/commit/${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          {
+            echo "Automated build of the \`main\` branch."
+            echo
+            echo "- Commit: [\`${GITHUB_SHA:0:7}\`](${COMMIT_URL})"
+            echo "- Build run: [${GITHUB_RUN_ID}](${RUN_URL})"
+            echo
+            echo "\`ecc-sizer-linux-x64.tar.gz\` contains the \`Sizer\` executable."
+          } > release-notes.md
+
+      - name: Publish release
+        if: steps.freshness.outputs.is_tip == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="main-latest"
+          gh release delete "${tag}" --repo "${GITHUB_REPOSITORY}" --yes --cleanup-tag || true
+          git push origin ":refs/tags/${tag}" || true
+          gh release create "${tag}" dist/*.tar.gz \
+            --repo "${GITHUB_REPOSITORY}" \
+            --target "${GITHUB_SHA}" \
+            --title "ECC Sizer main ${GITHUB_SHA:0:7}" \
+            --notes-file release-notes.md \
+            --latest
